@@ -18,32 +18,58 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=ROOT / "output/launcher-smoke")
     parser.add_argument("--size", choices=("1040x720", "760x560", "640x480"), default="1040x720")
     parser.add_argument("--page", choices=("settings", "home"), default="settings")
+    parser.add_argument("--gfl", action="store_true", help="Check the home campaign switch with and without an installed GFL 1.0 package")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("The native launcher probe requires Windows")
+    if args.gfl:
+        for installed in (False, True):
+            verify(args, installed)
+    else:
+        verify(args)
+
+
+def verify(args: argparse.Namespace, gfl_installed: bool | None = None) -> None:
     client = args.client.resolve(strict=True)
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     fixture = Path(tempfile.mkdtemp(prefix="probe-", dir=output)).resolve()
     if not fixture.is_relative_to(output):
         raise ValueError("Probe directory must stay under its output directory")
-    report = output / (client.stem + "-" + args.page + "-" + args.size + ".json")
+    page = "gfl" if gfl_installed is not None else args.page
+    scenario = "installed" if gfl_installed else "absent"
+    suffix = f"-{scenario}" if page == "gfl" else ""
+    report = output / f"{client.stem}-{page}-{args.size}{suffix}.json"
     try:
         executable = fixture / client.name
         shutil.copyfile(client, executable)
+        if gfl_installed:
+            mod = fixture / "mods/gfl"
+            for name in ("zone/mod.ff", "maps/_load.gsc", "ui_scripts/gfl_ui/main.lua"):
+                asset = mod / name
+                asset.parent.mkdir(parents=True, exist_ok=True)
+                asset.touch()
+            (mod / "info.json").write_text('{"name":"GFL","version":"1.0"}', encoding="utf-8")
         profile = fixture / "players2/h2-mod/config.cfg"
         profile.parent.mkdir(parents=True)
         profile.write_text('seta r_ssaaSamples "1"\nseta 0x70BF1633 "4"\n'
                            'seta r_preloadShadersFrontendAllow "1"\nseta r_preloadShaders "0"\n'
                            'seta sm_cacheSunShadow "Enabled"\nseta sm_cacheSpotShadows "Disabled"\n', encoding="utf-8")
         probe_report = fixture / "renderer.json"
-        result = subprocess.run([str(executable), "-launcher-smoke", str(probe_report), "-launcher-probe-size", args.size, "-launcher-probe-page", args.page],
+        result = subprocess.run([str(executable), "-launcher-smoke", str(probe_report), "-launcher-probe-size", args.size, "-launcher-probe-page", page],
                                 cwd=fixture, creationflags=subprocess.CREATE_NO_WINDOW,
                                 timeout=35, check=False)
         if not probe_report.is_file():
             raise RuntimeError(f"Launcher did not produce a renderer report (exit {result.returncode})")
         data = json.loads(probe_report.read_text(encoding="utf-8"))
         report.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if page == "gfl":
+            expected = {"available": gfl_installed, "labelVisible": gfl_installed,
+                        "checked": False if gfl_installed else None}
+            if result.returncode or not data.get("ok") or any(k not in data or data[k] is not v for k, v in expected.items()):
+                raise RuntimeError(f"GFL launcher probe failed ({scenario}): {data}")
+            print(f"GFL launcher probe passed ({scenario}): {report}")
+            return
         if result.returncode or not data.get("ok") or data.get("controls", 0) < 1:
             raise RuntimeError(f"Launcher renderer probe failed: {data}")
         if not data.get('declaration', {}).get('ok'):

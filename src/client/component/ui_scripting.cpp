@@ -8,6 +8,7 @@
 #include "command.hpp"
 
 #include "filesystem.hpp"
+#include "gfl_campaign.hpp"
 #include "scripting.hpp"
 #include "fastfiles.hpp"
 #include "console.hpp"
@@ -558,13 +559,16 @@ namespace ui_scripting
 			lua["table"]["unpack"] = lua["unpack"];
 			lua["luiglobals"] = lua;
 
-			// MWR: printmemoryusage (H2 0x14031F470) not rebound. Only the shared
-			// helpers and the VR options menu load; the H2 updater, campaign unlock,
-			// subtitle profile and on-disk mod scripts stay off (not ported).
 			load_script("lui_common", lui_common);
 			load_script("lua_json", lua_json);
 			load_script("lui_vr_height_art", lui_vr_height_art);
 			load_script("lui_vr_options", lui_vr_options);
+			if (gfl_campaign::selected())
+			{
+				const auto menu = gfl_campaign::menu_path.generic_string();
+				print_loading_script(menu);
+				load_script(menu, gfl_campaign::read_menu());
+			}
 		}
 
 		void try_start()
@@ -731,8 +735,7 @@ namespace ui_scripting
 			hks_shutdown_hook.create(0x1400FB370 /* H2 0x1403203B0 */, hks_shutdown_stub);
 
 			// MWR: the H2 unsafe-library removal below has no SP rebinding (h1-mod
-			// strips them in MP only). No on-disk Lua loads, so the stock LUI
-			// environment is unchanged.
+			// strips them in MP only).
 #if 0 // H2 addresses, kept for the future SP rebinding.
 			// remove unsafe functions
 			utils::hook::nop(0x1402D885A, 1);

@@ -639,7 +639,7 @@
     },
     {
       "source": "src/client/component/filesystem.cpp",
-      "line": 42,
+      "line": 47,
       "column": 30,
       "value": "0x14040D890",
       "kind": "image_va",
@@ -648,7 +648,7 @@
     },
     {
       "source": "src/client/component/filesystem.cpp",
-      "line": 270,
+      "line": 275,
       "column": 22,
       "value": "0x14040C992",
       "kind": "image_va",
@@ -657,7 +657,7 @@
     },
     {
       "source": "src/client/component/filesystem.cpp",
-      "line": 271,
+      "line": 276,
       "column": 22,
       "value": "0x14042CE00",
       "kind": "image_va",
@@ -666,11 +666,146 @@
     },
     {
       "source": "src/client/component/filesystem.cpp",
-      "line": 273,
+      "line": 278,
       "column": 31,
       "value": "0x14040D2A5",
       "kind": "image_va",
       "rva": "0x40D2A5",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_campaign.cpp",
+      "line": 150,
+      "column": 36,
+      "value": "0x14038639C",
+      "kind": "image_va",
+      "rva": "0x38639C",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_campaign.cpp",
+      "line": 151,
+      "column": 39,
+      "value": "0x140420252",
+      "kind": "image_va",
+      "rva": "0x420252",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_campaign.cpp",
+      "line": 152,
+      "column": 38,
+      "value": "0x1403C7217",
+      "kind": "image_va",
+      "rva": "0x3C7217",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_campaign.cpp",
+      "line": 153,
+      "column": 37,
+      "value": "0x1403C7227",
+      "kind": "image_va",
+      "rva": "0x3C7227",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_campaign.cpp",
+      "line": 154,
+      "column": 26,
+      "value": "0x140420260",
+      "kind": "image_va",
+      "rva": "0x420260",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_campaign.cpp",
+      "line": 155,
+      "column": 28,
+      "value": "0x1401F1120",
+      "kind": "image_va",
+      "rva": "0x1F1120",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_campaign.cpp",
+      "line": 156,
+      "column": 27,
+      "value": "0x1401F25A0",
+      "kind": "image_va",
+      "rva": "0x1F25A0",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_models.cpp",
+      "line": 83,
+      "column": 15,
+      "value": "0x140782210",
+      "kind": "image_va",
+      "rva": "0x782210",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_models.cpp",
+      "line": 84,
+      "column": 10,
+      "value": "0x1401F4006",
+      "kind": "image_va",
+      "rva": "0x1F4006",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_models.cpp",
+      "line": 87,
+      "column": 10,
+      "value": "0x1401F4023",
+      "kind": "image_va",
+      "rva": "0x1F4023",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_models.cpp",
+      "line": 93,
+      "column": 61,
+      "value": "0x1405634AA",
+      "kind": "image_va",
+      "rva": "0x5634AA",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_models.cpp",
+      "line": 95,
+      "column": 98,
+      "value": "0x1401F31E0",
+      "kind": "image_va",
+      "rva": "0x1F31E0",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_models.cpp",
+      "line": 96,
+      "column": 46,
+      "value": "0x1401F3FF9",
+      "kind": "image_va",
+      "rva": "0x1F3FF9",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_models.cpp",
+      "line": 99,
+      "column": 21,
+      "value": "0x1401F3FF9",
+      "kind": "image_va",
+      "rva": "0x1F3FF9",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/gfl_models.cpp",
+      "line": 100,
+      "column": 21,
+      "value": "0x1405634AA",
+      "kind": "image_va",
+      "rva": "0x5634AA",
       "runtime_admitted": false
     },
     {
@@ -747,7 +882,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 74,
+      "line": 79,
       "column": 66,
       "value": "0x1404800E0",
       "kind": "image_va",
@@ -756,7 +891,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 94,
+      "line": 99,
       "column": 36,
       "value": "0x151C55978",
       "kind": "image_va",
@@ -765,7 +900,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 95,
+      "line": 100,
       "column": 39,
       "value": "0x151C6B978",
       "kind": "image_va",
@@ -774,7 +909,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 97,
+      "line": 102,
       "column": 49,
       "value": "0x140571320",
       "kind": "image_va",
@@ -783,7 +918,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 107,
+      "line": 112,
       "column": 36,
       "value": "0x151C6C990",
       "kind": "image_va",
@@ -792,7 +927,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 108,
+      "line": 113,
       "column": 39,
       "value": "0x151C9F990",
       "kind": "image_va",
@@ -801,8 +936,8 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 156,
-      "column": 45,
+      "line": 162,
+      "column": 55,
       "value": "0x1405713A0",
       "kind": "image_va",
       "rva": "0x5713A0",
@@ -810,7 +945,16 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 260,
+      "line": 170,
+      "column": 81,
+      "value": "0x15182A680",
+      "kind": "image_va",
+      "rva": "0x1182A680",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/scene_models.cpp",
+      "line": 283,
       "column": 71,
       "value": "0x151C6C984",
       "kind": "image_va",
@@ -819,7 +963,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 367,
+      "line": 392,
       "column": 77,
       "value": "0x14058C675",
       "kind": "image_va",
@@ -828,7 +972,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 383,
+      "line": 408,
       "column": 77,
       "value": "0x14053A4E0",
       "kind": "image_va",
@@ -837,7 +981,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 385,
+      "line": 410,
       "column": 74,
       "value": "0x140571320",
       "kind": "image_va",
@@ -846,7 +990,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 386,
+      "line": 411,
       "column": 74,
       "value": "0x14053A51C",
       "kind": "image_va",
@@ -855,7 +999,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 387,
+      "line": 412,
       "column": 74,
       "value": "0x14053AD5B",
       "kind": "image_va",
@@ -864,7 +1008,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 389,
+      "line": 414,
       "column": 74,
       "value": "0x14053BB35",
       "kind": "image_va",
@@ -873,7 +1017,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 390,
+      "line": 415,
       "column": 74,
       "value": "0x14053BBFB",
       "kind": "image_va",
@@ -882,7 +1026,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 391,
+      "line": 416,
       "column": 81,
       "value": "0x1404800E0",
       "kind": "image_va",
@@ -891,7 +1035,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 392,
+      "line": 417,
       "column": 81,
       "value": "0x1405713A0",
       "kind": "image_va",
@@ -900,7 +1044,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 394,
+      "line": 419,
       "column": 25,
       "value": "0x14058C670",
       "kind": "image_va",
@@ -909,7 +1053,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 395,
+      "line": 420,
       "column": 24,
       "value": "0x14053A4E0",
       "kind": "image_va",
@@ -918,7 +1062,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 396,
+      "line": 421,
       "column": 22,
       "value": "0x14053AD5B",
       "kind": "image_va",
@@ -927,7 +1071,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 397,
+      "line": 422,
       "column": 22,
       "value": "0x14053BB35",
       "kind": "image_va",
@@ -936,7 +1080,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 399,
+      "line": 424,
       "column": 98,
       "value": "0x14F79D2A8",
       "kind": "image_va",
@@ -945,7 +1089,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 401,
+      "line": 426,
       "column": 82,
       "value": "0x14053BBFB",
       "kind": "image_va",
@@ -954,7 +1098,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 403,
+      "line": 428,
       "column": 22,
       "value": "0x14053BBFB",
       "kind": "image_va",
@@ -963,7 +1107,7 @@
     },
     {
       "source": "src/client/component/scene_models.cpp",
-      "line": 403,
+      "line": 428,
       "column": 66,
       "value": "0x14053BC00",
       "kind": "image_va",
@@ -1049,6 +1193,24 @@
       "value": "0x141E39D30",
       "kind": "image_va",
       "rva": "0x1E39D30",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/scene_surface_storage.cpp",
+      "line": 45,
+      "column": 58,
+      "value": "0x15182A680",
+      "kind": "image_va",
+      "rva": "0x1182A680",
+      "runtime_admitted": false
+    },
+    {
+      "source": "src/client/component/scene_surface_storage.cpp",
+      "line": 89,
+      "column": 45,
+      "value": "0x1407fec20",
+      "kind": "image_va",
+      "rva": "0x7FEC20",
       "runtime_admitted": false
     },
     {
@@ -1188,7 +1350,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 640,
+      "line": 644,
       "column": 36,
       "value": "0x1400B46F0",
       "kind": "image_va",
@@ -1197,7 +1359,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 725,
+      "line": 729,
       "column": 22,
       "value": "0x1400E72CB",
       "kind": "image_va",
@@ -1206,7 +1368,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 726,
+      "line": 730,
       "column": 22,
       "value": "0x1400E7419",
       "kind": "image_va",
@@ -1215,7 +1377,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 727,
+      "line": 731,
       "column": 22,
       "value": "0x1400E74A4",
       "kind": "image_va",
@@ -1224,7 +1386,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 729,
+      "line": 733,
       "column": 36,
       "value": "0x140090070",
       "kind": "image_va",
@@ -1233,7 +1395,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 730,
+      "line": 734,
       "column": 26,
       "value": "0x140103C50",
       "kind": "image_va",
@@ -1242,7 +1404,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 731,
+      "line": 735,
       "column": 29,
       "value": "0x1400FB370",
       "kind": "image_va",
@@ -1251,7 +1413,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 738,
+      "line": 741,
       "column": 21,
       "value": "0x1402D885A",
       "kind": "image_va",
@@ -1260,7 +1422,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 739,
+      "line": 742,
       "column": 22,
       "value": "0x14031E700",
       "kind": "image_va",
@@ -1269,7 +1431,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 739,
+      "line": 742,
       "column": 35,
       "value": "0x1402D86E0",
       "kind": "image_va",
@@ -1278,7 +1440,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 741,
+      "line": 744,
       "column": 22,
       "value": "0x1402BFCC0",
       "kind": "image_va",
@@ -1287,7 +1449,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 742,
+      "line": 745,
       "column": 22,
       "value": "0x1402C0150",
       "kind": "image_va",
@@ -1296,7 +1458,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 743,
+      "line": 746,
       "column": 22,
       "value": "0x1402C1020",
       "kind": "image_va",
@@ -1305,7 +1467,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 744,
+      "line": 747,
       "column": 22,
       "value": "0x1402C0FF0",
       "kind": "image_va",
@@ -1314,7 +1476,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 745,
+      "line": 748,
       "column": 22,
       "value": "0x1402C0470",
       "kind": "image_va",
@@ -1323,7 +1485,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 746,
+      "line": 749,
       "column": 21,
       "value": "0x1402BFC48",
       "kind": "image_va",
@@ -1332,7 +1494,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 749,
+      "line": 752,
       "column": 22,
       "value": "0x1402B6250",
       "kind": "image_va",
@@ -1341,7 +1503,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 750,
+      "line": 753,
       "column": 22,
       "value": "0x1402B6260",
       "kind": "image_va",
@@ -1350,7 +1512,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 751,
+      "line": 754,
       "column": 22,
       "value": "0x1402B6270",
       "kind": "image_va",
@@ -1359,7 +1521,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 752,
+      "line": 755,
       "column": 22,
       "value": "0x1402B6330",
       "kind": "image_va",
@@ -1368,7 +1530,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 754,
+      "line": 757,
       "column": 22,
       "value": "0x1402B7FD0",
       "kind": "image_va",
@@ -1377,7 +1539,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 755,
+      "line": 758,
       "column": 22,
       "value": "0x1402B7C40",
       "kind": "image_va",
@@ -1386,7 +1548,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 756,
+      "line": 759,
       "column": 22,
       "value": "0x1402BAC30",
       "kind": "image_va",
@@ -1395,7 +1557,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 758,
+      "line": 761,
       "column": 22,
       "value": "0x1402B5480",
       "kind": "image_va",
@@ -1404,7 +1566,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 759,
+      "line": 762,
       "column": 22,
       "value": "0x1402C2030",
       "kind": "image_va",
@@ -1413,7 +1575,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 760,
+      "line": 763,
       "column": 22,
       "value": "0x1402C2180",
       "kind": "image_va",
@@ -1422,7 +1584,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 762,
+      "line": 765,
       "column": 22,
       "value": "0x1402B6F70",
       "kind": "image_va",
@@ -1431,7 +1593,7 @@
     },
     {
       "source": "src/client/component/ui_scripting.cpp",
-      "line": 763,
+      "line": 766,
       "column": 22,
       "value": "0x1402BD890",
       "kind": "image_va",
@@ -7191,7 +7353,7 @@
     },
     {
       "source": "src/client/component/vr/gameplay/native_melee.cpp",
-      "line": 153,
+      "line": 154,
       "column": 55,
       "value": "0x1405183e0",
       "kind": "image_va",
@@ -7200,7 +7362,7 @@
     },
     {
       "source": "src/client/component/vr/gameplay/native_melee.cpp",
-      "line": 161,
+      "line": 162,
       "column": 29,
       "value": "0x140296C30",
       "kind": "image_va",
@@ -7209,8 +7371,8 @@
     },
     {
       "source": "src/client/component/vr/gameplay/native_melee.cpp",
-      "line": 176,
-      "column": 30,
+      "line": 179,
+      "column": 31,
       "value": "0x140515fa0",
       "kind": "image_va",
       "rva": "0x515FA0",

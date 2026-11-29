@@ -56,12 +56,13 @@ interface Preferences {
 }
 interface Bootstrap {
   ok: boolean;
+  gflAvailable: boolean;
   settings: SettingsState;
   preferences: Preferences;
   product: string;
   version: string;
   renderProbe?: boolean;
-  renderProbePage?: "settings" | "home";
+  renderProbePage?: "settings" | "home" | "gfl";
 }
 const mainPages = ["play", "settings", "language", "help", "about"];
 const Help = lazy(() =>
@@ -158,10 +159,9 @@ function Launcher({ data }: { data: Bootstrap }) {
     () => translator(preferences.language),
     [preferences.language],
   );
-  const [page, setPage] = useState(
-    data.renderProbe && data.renderProbePage !== "home" ? "settings" : "play",
-  );
-  const [category, setCategory] = useState(data.renderProbe && data.renderProbePage !== "home" ? "calibration" : "basics");
+  const probeSettings = data.renderProbe && data.renderProbePage !== "home" && data.renderProbePage !== "gfl";
+  const [page, setPage] = useState(probeSettings ? "settings" : "play");
+  const [category, setCategory] = useState(probeSettings ? "calibration" : "basics");
   const [startupNotice, setStartupNotice] = useState(true);
   const [helpState, setHelpState] = useState(initialHelpState);
   const [guide, setGuide] = useState(
@@ -175,6 +175,7 @@ function Launcher({ data }: { data: Bootstrap }) {
   const [riskBusy, setRiskBusy] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [campaignUnlock, setCampaignUnlock] = useState(false);
+  const [gfl, setGfl] = useState(false);
   const [checking, setChecking] = useState(false);
   const [preflight, setPreflight] = useState<PreflightReport | null>(null);
   const [fixing, setFixing] = useState<string | null>(null);
@@ -190,6 +191,16 @@ function Launcher({ data }: { data: Bootstrap }) {
   const disabled = launching || checking || !!preflight || startupNotice;
   useEffect(() => {
     if (!data.renderProbe) return;
+    if (data.renderProbePage === "gfl") {
+      const home = document.querySelector(".home-page");
+      const option = home?.querySelector<HTMLInputElement>("#gfl-campaign");
+      const label = home?.querySelector<HTMLLabelElement>('label[for="gfl-campaign"]');
+      void bridge!.request("renderer.ready", {
+        ok: !!home, available: data.gflAvailable, checked: option?.checked ?? null,
+        labelVisible: !!label?.textContent?.trim() && label.getClientRects().length > 0,
+      });
+      return;
+    }
     void Promise.all([
       document.fonts.load('15px "HModMix-Medium"', "OpenXR 123"),
       document.fonts.load('18px "HModMixGothic-Regular"', "OVERLORD"),
@@ -463,6 +474,7 @@ function Launcher({ data }: { data: Bootstrap }) {
     try {
       const result = await bridge!.request<LaunchResult>("game.launch", {
         campaignUnlock,
+        gfl,
         warnings: report.issues
           .filter((issue) => issue.severity === "warning")
           .map((issue) => issue.id),
@@ -671,6 +683,9 @@ function Launcher({ data }: { data: Bootstrap }) {
             revealReady={!startupNotice}
             runtime={String(controller.draft.vr_runtimeBackend)}
             choices={controller.state.choices.vr_runtimeBackend}
+            gflAvailable={data.gflAvailable}
+            gfl={gfl}
+            onGflChange={setGfl}
             launching={launching}
             checking={checking}
             launchDisabled={

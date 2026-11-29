@@ -1,10 +1,12 @@
 #include <std_include.hpp>
 #include "launch_process.hpp"
 #include "bridge_protocol.hpp"
+#include "component/gfl_campaign.hpp"
 #include "dxvk_install.hpp"
 #include "vr_settings.hpp"
 #include "vr_settings_config.hpp"
 #include <TlHelp32.h>
+#include <utils/flags.hpp>
 #include <utils/io.hpp>
 
 namespace launcher_process
@@ -86,7 +88,7 @@ namespace launcher_process
 		std::filesystem::current_path(executable_path().parent_path());
 	}
 
-	void start_game(bool unlock_campaign)
+	void start_game(bool unlock_campaign, bool gfl)
 	{
 		const auto executable = executable_path();
 		auto command = launcher_bridge::quote_argument(executable.wstring());
@@ -105,6 +107,12 @@ namespace launcher_process
 			command += L" " + launcher_bridge::quote_argument(arguments[i]);
 		}
 		command += L" -singleplayer -launcher-start";
+		if (gfl)
+		{
+			if (utils::flags::has_flag("mod") || !gfl_campaign::installed())
+				throw std::runtime_error("The original GFL 1.0 campaign is unavailable.");
+			command += L" -mod mods/gfl";
+		}
 		command += unlock_campaign ? L" -campaign-unlock 1" : L" -campaign-unlock 0";
 		if (command.size() >= 32767) throw std::runtime_error("The startup command is too long.");
 		// Remove DXVK copies older builds put in the game folder (they would

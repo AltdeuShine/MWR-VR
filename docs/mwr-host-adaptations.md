@@ -25,6 +25,23 @@ that the native game's renderer frontend was removed.
 This does not import Baseplate's AppContainer/Steam ABI replacement. Shared
 ancestry and compatibility namespace names do not mean an H2 engine is running.
 
+## Optional GFL 1.0 campaign
+
+Selecting `-mod mods/gfl` admits the original GFL 1.0 model zone, loose H1
+campaign scripts and GFL menu. The client converts the model zone to native
+LZ4 blocks on first use. The H1 compiler builds the loose scripts in memory.
+Native script lookup falls back to stock assets for paths absent from the mod.
+The H1 linker modifies bytecode in place, so each map receives fresh bytecode
+in its own script arena. The expanded PMem layout applies only to GFL launches.
+
+The offline targets `mwr-gfl-model-zone-tests` and `mwr-gfl-script-tests` use
+synthetic inputs. The launcher home-page probe accepts `--gfl` to exercise
+package detection without installing the game or the campaign.
+
+For an in-game check, load `killhouse`, run `gfl_status` and inspect the live
+actor model names in `overlord-mwr/console.log`. Run the same check after a map
+change to exercise a fresh script arena.
+
 ## OpenXR wait deferral
 
 openxr_image_lifetime.cpp owns wait/release/destruction order for native D3D11

@@ -4,6 +4,7 @@
 #include "localization.hpp"
 #include "preflight.hpp"
 #include "preflight_policy.hpp"
+#include "component/gfl_campaign.hpp"
 #include "product.hpp"
 #include <version.h>
 #include <utils/flags.hpp>
@@ -36,6 +37,7 @@ namespace launcher_bridge
 			{
 				if (!params.empty()) throw std::runtime_error("Invalid bootstrap parameters.");
 				return {{"ok", true}, {"settings", json::parse(launcher_vr_settings::load())},
+					{"gflAvailable", !utils::flags::has_flag("mod") && gfl_campaign::installed()},
 					{"preferences", json::parse(launcher_localization::load())}, {"version", VERSION}, {"product", product::name},
 					{"renderProbe", utils::flags::get_flag("launcher-smoke").has_value()},
 					{"renderProbePage", utils::flags::get_flag("launcher-probe-page").value_or("settings")}};

@@ -8,7 +8,7 @@ MWR VR is an unofficial VR mod for the campaign of *Call of Duty: Modern Warfare
 
 ### **This is Beta 10, maintained by one person. Many features have been tested only on the maintainer's own machine, and stability is expected to be poor. Please treat it as a test build, not a finished product.**
 
-### **Mods made for the non-VR game are not expected to work with it.**
+Most non-VR campaign mods are unsupported. Girls’ Frontline 1.0 has a dedicated loading option.
 
 ## Main Features
 
@@ -60,6 +60,13 @@ Call of Duty Modern Warfare Remastered/
 ~~~
 
 Then start SteamVR, connect the headset and controllers, run `overlord.exe` (or the desktop shortcut) and choose Singleplayer.
+
+### Girls’ Frontline campaign
+
+1. Extract the `mods/gfl` folder from [Loyalists’ original GFL 1.0 release](https://github.com/Loyalists/gflh1/releases/tag/1.0) into the game folder. The model file should be at `mods/gfl/zone/mod.ff`.
+2. Open the VR launcher, enable **Girls’ Frontline 1.0**, and start the campaign. The client compiles the campaign scripts and prepares a 375 MiB model cache in `zone/overlord_gfl_models.ff`. Allow extra time on the first launch.
+
+For a dedicated shortcut, use `overlord.exe -singleplayer -mod mods/gfl`. To play the stock campaign, start the launcher with the switch off. Both campaigns use the VR client’s existing player profile.
 
 ## Basic Controls
 

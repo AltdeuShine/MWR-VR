@@ -23,6 +23,7 @@ The submodules retain notices at the following paths:
 | nlohmann/json | `deps/json/LICENSE.MIT` |
 | LibTomCrypt / LibTomMath | `deps/libtomcrypt/LICENSE`, `deps/libtommath/LICENSE` |
 | Lua | Copyright/license block in `deps/lua/lua.h`; reproduced in `licenses/Lua.txt` |
+| LZ4 block library (BSD-2-Clause) | `deps/lz4/lib/LICENSE`, reproduced in `licenses/LZ4.txt` |
 | MinHook | `deps/minhook/LICENSE.txt` |
 | RapidJSON | `deps/rapidjson/license.txt` |
 | sol2 | `deps/sol2/LICENSE.txt` |
@@ -48,6 +49,12 @@ GPL does not relicense the original game's content or third-party fonts.
 CascLib is linked statically for offline inspection of installed official game
 language packs. Its upstream checkout is unmodified; the launcher never enables
 online storage or downloads. See [CascLib](https://github.com/ladislav-zezula/CascLib).
+
+## Optional Girls’ Frontline campaign
+
+The optional Girls’ Frontline 1.0 loader adapts H1 single-player zone loading,
+script lookup and memory layout from [GriffinVR Bridge](https://github.com/voidbean/GriffinVR-Bridge)
+(GPLv3). Players supply the original [campaign by Loyalists](https://github.com/Loyalists/gflh1/releases/tag/1.0).
 
 ## Launcher dependencies
 

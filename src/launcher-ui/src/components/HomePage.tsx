@@ -4,6 +4,7 @@ import type { Notice } from "../useSettings";
 import { MotionSurface } from "./MotionSurface";
 import { HomeScene } from "./HomeScene";
 import { DecodedText } from "./DecodedText";
+import { Switch } from "./controls";
 
 export function HomePage({
   t,
@@ -12,6 +13,9 @@ export function HomePage({
   revealReady,
   runtime,
   choices,
+  gflAvailable,
+  gfl,
+  onGflChange,
   launching,
   checking,
   launchDisabled,
@@ -26,6 +30,9 @@ export function HomePage({
   revealReady: boolean;
   runtime: string;
   choices: Array<{ value: string; labelKey: string }>;
+  gflAvailable: boolean;
+  gfl: boolean;
+  onGflChange: (value: boolean) => void;
   launching: boolean;
   checking: boolean;
   launchDisabled: boolean;
@@ -59,6 +66,13 @@ export function HomePage({
               ))}
             </select>
           </div>
+          {gflAvailable && (
+            <div className="home-runtime">
+              <label htmlFor="gfl-campaign">{t("launcher.gflCampaign")}</label>
+              <Switch id="gfl-campaign" label={t("launcher.gflCampaign")}
+                checked={gfl} disabled={launchDisabled} onChange={onGflChange} />
+            </div>
+          )}
           <button
             className="button primary home-launch"
             disabled={launchDisabled}
