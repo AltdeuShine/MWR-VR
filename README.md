@@ -67,6 +67,12 @@ Extract the campaign package into the game folder so its manifest is at `mods/<f
 
 Use a folder name representable in the game's Windows code page. The manifest display name can use any language. The client compiles loose H1 scripts requested by the campaign, loads menu modules from `ui_scripts/<module>/__init__.lua` and prepares a local cache for a standalone H1 v66 zlib fastfile at `zone/mod.ff` or `mod.ff`. The first launch with a large fastfile takes longer. Campaigns that require other H1-Mod engine extensions need separate support. Select the stock campaign to play without a mod. Both modes use the VR client’s player profile.
 
+### Standing body preview (experimental)
+
+Start `overlord.exe -body-preview` and choose a campaign in the launcher. Look down while standing on foot to see the matching cinematic body model, if the campaign supplies one for the current character. The stock SAS training model includes boots, trousers and the waist of the uniform. The Girls’ Frontline SOP II model also includes clothing on the upper torso. The body follows the player in a fixed standing pose. The preview yields to scripted body sequences and hides when the game client reports a crouched or prone stance.
+
+During play, `vr_body_preview 0` and `vr_body_preview 1` toggle the preview. Adjust `vr_body_preview_setback` to position the body farther behind the eyes or closer to them (0–20 game units, default 9). For a closer view of SOP II’s clothing, try `vr_body_preview_setback 5`. `vr_body_preview_status` prints the selected model and the number of scene submissions in `overlord-mwr/console.log`.
+
 ## Basic Controls
 
 | Action | Method |

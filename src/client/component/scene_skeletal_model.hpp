@@ -1,6 +1,5 @@
 #pragma once
 #include <cstdint>
-#include <cstdint>
 #include "game/assets.hpp"
 #include <array>
 #include <memory>
@@ -20,7 +19,10 @@ namespace scene_models
 		// 4000..4003 belong to carried weapons; 4032 is the native table bound.
 		static constexpr unsigned scene_begin=4004,capacity=8;
 		skeletal_model();~skeletal_model();
-		bool create(game::XModel*,pose_provider=nullptr,pose_observer=nullptr);
+		// One bit per bone (most significant bit first), in this instance's DObj.
+		// Include descendants to hide a limb. The source XModel remains shared.
+		bool create(game::XModel*, pose_provider = nullptr, pose_observer = nullptr,
+			const std::array<std::uint32_t, 8>& hidden_parts = {});
 		// Absolute world-space bones. The provider converts them to the current
 		// native render origin while applying the pose, including cache reuse.
 		// model_scale describes the matching local mesh to the observer; the

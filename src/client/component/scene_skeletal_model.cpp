@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "scene_skeletal_model.hpp"
 #include "scheduler_context.hpp"
+#include "vr/engine_stereo_view.hpp"
 #include "game/game.hpp"
 #include <utils/hook.hpp>
 #include <utils/hook_validation.hpp>
@@ -10,8 +11,11 @@ namespace scene_models
 {
 	namespace
 	{
-		constexpr std::uintptr_t create_object=0x140653180,free_object=0x1406539D0;
-		constexpr std::uintptr_t calc_pose=0x14038C9E0,lock_object=0x140659010,unlock_object=0x1406596C0;
+		constexpr std::uintptr_t create_object=0x140465230,free_object=0x140465AF0;
+		constexpr std::uintptr_t calc_pose=0x140167B60,lock_object=0x14046B0E0,unlock_object=0x14046B790;
+		// H1 world DObjs and viewmodels use separate queue entries. This wrapper
+		// queues a world object or calls its immediate builder with seven arguments.
+		constexpr std::uintptr_t add_world_object=0x140589850;
 		// R_AddDObjToScene tests bit 13 before its single-model/no-XAnim-tree
 		// shortcut. That shortcut renders only the cpose and discards our bones.
 		constexpr unsigned force_skeletal_scene=0x2000;
@@ -28,9 +32,12 @@ namespace scene_models
 				check(calc_pose,std::array<std::uint8_t,10>{0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10}) &&
 				check(lock_object,std::array<std::uint8_t,10>{0x48,0x89,0x5c,0x24,0x08,0x57,0x48,0x83,0xec,0x20}) &&
 				check(unlock_object,std::array<std::uint8_t,8>{0xc7,0x41,0x18,0,0,0,0,0xc3}) &&
-				check(0x140775C6E,std::array<std::uint8_t,15>{0x41,0x8b,0xd9,0x45,0x8b,0xe8,0xc1,0xeb,0x0d,0x41,0x8b,0xf1,0x83,0xe3,0x01}) &&
-				check(0x140775CFF,std::array<std::uint8_t,8>{0x85,0xdb,0x0f,0x85,0x4a,0x01,0x00,0x00}) &&
-				check(0x1403D5A19,std::array<std::uint8_t,8>{0xc7,0x44,0x24,0x2c,0xc0,0x0f,0,0});
+				check(0x1405898ED,std::array<std::uint8_t,6>{0x66,0xc7,0x42,0x12,0,0}) &&
+				check(0x140589916,std::array<std::uint8_t,5>{0xe8,0x15,0,0,0}) &&
+				check(0x14058995E,std::array<std::uint8_t,15>{0x41,0x8b,0xd9,0x45,0x8b,0xe8,0xc1,0xeb,0x0d,0x41,0x8b,0xf1,0x83,0xe3,0x01}) &&
+				check(0x1405899EF,std::array<std::uint8_t,8>{0x85,0xdb,0x0f,0x85,0x3f,0x01,0x00,0x00}) &&
+				check(0x14046ABB0,std::array<std::uint8_t,10>{0x0f,0x10,0x81,0xb8,0,0,0,0x0f,0x11,0x02}) &&
+				check(0x1401AEA69,std::array<std::uint8_t,8>{0xc7,0x44,0x24,0x2c,0xc0,0x0f,0,0});
 			return ready;
 		}
 	}
@@ -63,7 +70,8 @@ namespace scene_models
 		{const std::lock_guard lock(registry_mutex);objects[data_->slot]=nullptr;registry[data_->slot]=nullptr;}
 		if(data_->created)utils::hook::invoke<void>(free_object,data_->object.data());
 	}
-	bool skeletal_model::create(game::XModel* model,pose_provider provider,pose_observer observer)
+	bool skeletal_model::create(game::XModel* model,pose_provider provider,pose_observer observer,
+		const std::array<std::uint32_t,8>& hidden_parts)
 	{
 		if(data_ || !skeleton_hook_ready || !scheduler::is_executing(scheduler::pipeline::main) || !native_ready() || !model || !model->numBones || !model->baseMat || model->numRootBones!=1)return false;
 		const std::lock_guard lock(registry_mutex);
@@ -74,6 +82,11 @@ namespace scene_models
 		static_assert(sizeof(model_entry)==16);const model_entry entry{model};
 		utils::hook::invoke<void>(create_object,&entry,1,nullptr,next->object.data(),0);next->created=true;
 		if(std::to_integer<unsigned>(next->object[0x10])!=next->count){utils::hook::invoke<void>(free_object,next->object.data());return false;}
+		// Preserve the engine's initial flags. This DObj has not been published yet.
+		std::array<std::uint32_t,8> hidden{};
+		std::memcpy(hidden.data(), next->object.data()+0xb8, sizeof(hidden));
+		for (size_t i=0; i<hidden.size(); ++i) hidden[i] |= hidden_parts[i];
+		std::memcpy(next->object.data()+0xb8, hidden.data(), sizeof(hidden));
 		data_=std::move(next);*free=this;objects[data_->slot]=data_->object.data();return true;
 	}
 	bool skeletal_model::owns(const void* object) noexcept
@@ -89,7 +102,7 @@ namespace scene_models
 			auto& data=*item->data_;const std::lock_guard pose_lock(data.mutex);
 			data.accepted=nullptr;
 			game::DObjAnimMat* matrices{};std::memcpy(&matrices,data.object.data()+0xa8,sizeof(matrices));
-			const auto* view=*reinterpret_cast<const std::byte* const*>(0x141E39D30);
+			const auto* view=*reinterpret_cast<const std::byte* const*>(0x1420C9A18);
 			if(!matrices || !view)return;
 			std::array<float,3> offset{};std::memcpy(offset.data(),view+0x58,sizeof(offset));
 			for(float x:offset)if(!std::isfinite(x) || std::abs(x)>1e7f)return;
@@ -101,7 +114,11 @@ namespace scene_models
 				if(std::abs(data.bones[i].trans[axis]-offset[axis])>10000)return;
 			std::copy_n(data.bones.begin(),data.count,matrices);
 			if(data.provider && !data.provider(view,{matrices,data.count}))return;
-			for(unsigned i=0;i<data.count;++i)for(unsigned axis=0;axis<3;++axis)matrices[i].trans[axis]-=offset[axis];
+			// H1 draws skinned matrices relative to the scene placement, which
+			// can trail the current camera during movement. Match the hand solver.
+			const auto lag=vr::engine_stereo_view::placement_lag(offset);
+			for(unsigned i=0;i<data.count;++i)for(unsigned axis=0;axis<3;++axis)
+				matrices[i].trans[axis]+=lag[axis]-offset[axis];
 			if(data.observer)
 			{
 				std::uint32_t epoch{};std::memcpy(&epoch,data.object.data()+0xb0,sizeof(epoch));
@@ -133,7 +150,9 @@ namespace scene_models
 		bool accepted{};{const std::lock_guard lock(data.mutex);accepted=matrices && matrices==data.accepted;}
 		utils::hook::invoke<void>(unlock_object,data.object.data());
 		if(!accepted){data.visible=false;return false;}
-		auto light=origin;game::R_AddDObjToScene(data.object.data(),&data.pose,scene_begin+data.slot,flags|force_skeletal_scene,light.data(),0.f,0,0);
+		auto light=origin;
+		utils::hook::invoke<void>(add_world_object,data.object.data(),&data.pose,scene_begin+data.slot,
+			flags|force_skeletal_scene,light.data(),0.f,0);
 		data.visible=true;return true;
 	}
 }

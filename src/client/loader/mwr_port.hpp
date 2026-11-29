@@ -70,6 +70,7 @@ namespace mwr_port
 		"vr::gameplay::hand_interaction",
 		"vr::gameplay::weapons::carry",
 		"vr::gameplay::hands::empty_native",
+		"vr::gameplay::player_body", // Opt-in standing first-person body preview.
 		"vr::gameplay::interaction",
 		"vr::gameplay::interaction::hud_component", // VR item labels ("Grip to pick up") replace the stock cursor hint.
 		"vr::controller_calibration",

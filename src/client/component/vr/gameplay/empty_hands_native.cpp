@@ -464,6 +464,10 @@ namespace vr::gameplay::hands::empty_native
 			return bool(utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(address),{bytes.data(),mask.data(),N}));
 		}
 	}
+	game::XModel* current_character_hands()
+	{
+		return alive && installed && game::CL_IsCgameInitialized() ? character_model() : nullptr;
+	}
 	bool owns(const void* value) noexcept { return value && published_object.load()==value; }
 	std::uint64_t resource_generation() noexcept { return builds.load(); }
 	void accept(const void* value,const void* matrices,std::uint32_t epoch) noexcept
