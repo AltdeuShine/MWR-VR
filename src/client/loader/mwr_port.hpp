@@ -26,7 +26,7 @@ namespace mwr_port
 		"dvars",
 		"logger",
 		"filesystem",
-		"gfl_campaign", // Original GFL 1.0 campaign, only with -mod mods/gfl.
+		"campaign_mod", // Selected H1 SP campaign package.
 		"scripting", // Builtin calls, entity fields and level lifetime (no GSC loading/Lua).
 		"survey_heap", // 16 MB arena for the curl/hardware-survey heap (DXVK "Out of memory error (12)").
 		// Phase 2: VR runtime, native stereo and head tracking

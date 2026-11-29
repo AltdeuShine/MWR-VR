@@ -25,22 +25,11 @@ that the native game's renderer frontend was removed.
 This does not import Baseplate's AppContainer/Steam ABI replacement. Shared
 ancestry and compatibility namespace names do not mean an H2 engine is running.
 
-## Optional GFL 1.0 campaign
+## H1 campaign packages
 
-Selecting `-mod mods/gfl` admits the original GFL 1.0 model zone, loose H1
-campaign scripts and GFL menu. The client converts the model zone to native
-LZ4 blocks on first use. The H1 compiler builds the loose scripts in memory.
-Native script lookup falls back to stock assets for paths absent from the mod.
-The H1 linker modifies bytecode in place, so each map receives fresh bytecode
-in its own script arena. The expanded PMem layout applies only to GFL launches.
+The launcher scans immediate children of `mods/` for an `info.json` with a display name and campaign assets. Selecting a package (or passing `-mod "mods/<directory>"`) enables its loose H1 scripts, menu initializers and optional standalone fastfile. The client converts a v66 zlib zone to native LZ4 blocks on first use. Its source digest identifies the cache across mod updates. The H1 compiler builds the loose scripts in memory. Unmodified script paths still resolve to stock assets. The H1 linker modifies bytecode in place, so each map receives fresh bytecode in its own script arena.
 
-The offline targets `mwr-gfl-model-zone-tests` and `mwr-gfl-script-tests` use
-synthetic inputs. The launcher home-page probe accepts `--gfl` to exercise
-package detection without installing the game or the campaign.
-
-For an in-game check, load `killhouse`, run `gfl_status` and inspect the live
-actor model names in `overlord-mwr/console.log`. Run the same check after a map
-change to exercise a fresh script arena.
+The offline targets `mwr-gfl-model-zone-tests` and `mwr-gfl-script-tests` exercise fastfile conversion and script linking. The launcher probe accepts `--campaigns` to check package discovery against synthetic installations. For an in-game check, load `killhouse`, run `campaign_mod_status` and inspect the actor model names in `overlord-mwr/console.log`. Repeat after changing maps to exercise a fresh script arena.
 
 ## OpenXR wait deferral
 

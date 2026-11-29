@@ -7,7 +7,7 @@ namespace
 {
 	void check(bool value)
 	{
-		if (!value) throw std::runtime_error("GFL model-zone regression");
+		if (!value) throw std::runtime_error("Campaign model-zone regression");
 	}
 
 	std::string source_zone(const std::string& raw)
@@ -21,11 +21,11 @@ namespace
 		return std::string(reinterpret_cast<const char*>(&header), sizeof(header)) + stream.substr(0, size);
 	}
 
-	std::string convert(const std::string& zone, size_t expected)
+	std::string convert(const std::string& zone, std::uint64_t limit = gfl_models::max_zone_size)
 	{
 		std::istringstream input(zone);
 		std::ostringstream output;
-		gfl_models::convert_zone(input, output, zone.size(), expected);
+		gfl_models::convert_zone(input, output, zone.size(), limit);
 		return output.str();
 	}
 
@@ -42,7 +42,7 @@ namespace
 	{
 		std::string raw(size, 0);
 		for (size_t i = 0; i < size; ++i) raw[i] = static_cast<char>((i * 13 + i / 4096) & 255);
-		const auto encoded = convert(source_zone(raw), raw.size());
+		const auto encoded = convert(source_zone(raw));
 		std::istringstream input(encoded);
 		const auto header = read<gfl_models::zone_header>(input);
 		check(header.codec == 4 && header.size == encoded.size() && header.size_without_external_files == header.size);
@@ -64,23 +64,46 @@ namespace
 		check(input.peek() == std::istream::traits_type::eof());
 	}
 
-	void rejects(const std::string& zone, size_t expected)
+	void rejects(const std::string& zone, std::uint64_t limit = gfl_models::max_zone_size)
 	{
-		try { convert(zone, expected); }
+		try { convert(zone, limit); }
 		catch (const std::runtime_error&) { return; }
-		throw std::runtime_error("Invalid GFL model stream accepted");
+		throw std::runtime_error("Invalid campaign model stream accepted");
+	}
+
+	void set_zone_size(std::string& zone)
+	{
+		gfl_models::zone_header header{};
+		std::memcpy(&header, zone.data(), sizeof(header));
+		header.size = header.size_without_external_files = zone.size();
+		std::memcpy(zone.data(), &header, sizeof(header));
 	}
 }
 
 int main()
 {
+	round_trip(7);
 	round_trip(65536);
 	round_trip(2 * 65536 + 7);
-	auto zone = source_zone("payload");
+	const auto zone = source_zone("payload");
 	rejects(zone, 6);
-	rejects(zone, 8);
-	zone.back() ^= 1;
-	rejects(zone, 7);
-	zone.pop_back();
-	rejects(zone, 7);
+	check(convert(zone, 7) == convert(zone, 8));
+	rejects(source_zone(""));
+	auto broken = zone;
+	broken.back() ^= 1;
+	rejects(broken);
+	broken = zone.substr(0, zone.size() - 1);
+	set_zone_size(broken);
+	rejects(broken);
+	broken = zone + "trailing";
+	set_zone_size(broken);
+	rejects(broken);
+	for (const size_t offset : {size_t{0}, offsetof(gfl_models::zone_header, version),
+		offsetof(gfl_models::zone_header, codec), offsetof(gfl_models::zone_header, external_files),
+		offsetof(gfl_models::zone_header, size_without_external_files)})
+	{
+		broken = zone;
+		broken[offset] ^= 1;
+		rejects(broken);
+	}
 }

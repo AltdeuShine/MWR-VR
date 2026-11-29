@@ -31,11 +31,11 @@ namespace gfl_scripts
 			std::ifstream stream(file, std::ios::binary | std::ios::ate);
 			const auto length = static_cast<std::streamoff>(stream.tellg());
 			if (length < 0 || static_cast<std::uintmax_t>(length) > std::min(remaining, max_source_size))
-				throw std::runtime_error("GFL: unreadable or oversized script " + file.generic_string());
+				throw std::runtime_error("Campaign mod: unreadable or oversized script " + file.generic_string());
 			std::vector<std::uint8_t> data(static_cast<std::size_t>(length));
 			stream.seekg(0);
 			if (!stream.read(reinterpret_cast<char*>(data.data()), length))
-				throw std::runtime_error("GFL: incomplete script " + file.generic_string());
+				throw std::runtime_error("Campaign mod: incomplete script " + file.generic_string());
 			return data;
 		}
 	}
@@ -59,7 +59,7 @@ namespace gfl_scripts
 			-> std::pair<xsk::gsc::buffer, std::vector<std::uint8_t>>
 		{
 			const auto it = sources.find(name);
-			if (it == sources.end()) throw std::runtime_error("GFL: missing script include " + name);
+			if (it == sources.end()) throw std::runtime_error("Campaign mod: missing script include " + name);
 			return {{}, it->second};
 		});
 
@@ -71,7 +71,7 @@ namespace gfl_scripts
 			const auto script_name = std::filesystem::path(relative).replace_extension().generic_string();
 			const auto token = context.token_id(script_name);
 			auto [it, inserted] = compiled.try_emplace(token ? std::to_string(token) : script_name);
-			if (!inserted) throw std::runtime_error("GFL: duplicate script name " + relative);
+			if (!inserted) throw std::runtime_error("Campaign mod: duplicate script name " + relative);
 
 			try
 			{
@@ -91,10 +91,9 @@ namespace gfl_scripts
 			}
 			catch (const std::exception& e)
 			{
-				throw std::runtime_error("GFL: failed to compile " + relative + ": " + e.what());
+				throw std::runtime_error("Campaign mod: failed to compile " + relative + ": " + e.what());
 			}
 		}
-		if (compiled.empty()) throw std::runtime_error("GFL: no campaign scripts found");
 		scripts.swap(compiled);
 		arena_size = static_cast<unsigned>(total);
 		return scripts.size();
@@ -112,7 +111,7 @@ namespace gfl_scripts
 			if (!arena)
 				arena = game::PMem_AllocFromSource_NoDebug(arena_size, 4, game::PHYS_ALLOC_HIGH, game::PMEM_SOURCE_SCRIPT);
 			const auto bytes = static_cast<unsigned>(script.pristine_code.size()) + 1;
-			if (!arena || bytes > arena_size - arena_used) throw std::runtime_error("GFL: campaign script arena exhausted");
+			if (!arena || bytes > arena_size - arena_used) throw std::runtime_error("Campaign mod: campaign script arena exhausted");
 			// H1 links in place. Copy the original bytes (including a trailing zero)
 			// into this map's native script arena once per asset and map lifetime.
 			script.file.bytecode = arena + arena_used;
@@ -124,7 +123,7 @@ namespace gfl_scripts
 			{
 				const auto* map = game::Dvar_FindVar("mapname");
 				if (map && map->current.string && asset_name.substr(5) == map->current.string)
-					console::info("[GFL] Linking campaign script %s\n", name);
+					console::info("[Campaign mod] Linking campaign script %s\n", name);
 			}
 		}
 		game::XAssetHeader header{};

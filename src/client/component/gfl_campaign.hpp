@@ -1,13 +1,20 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
 
-namespace gfl_campaign
+namespace campaign_mod
 {
-	inline const std::filesystem::path directory{"mods/gfl"};
-	inline const auto menu_path = directory / "ui_scripts/gfl_ui/main.lua";
+	struct package
+	{
+		std::filesystem::path directory;
+		std::string name;
+		bool has_zone;
+	};
 
-	bool installed();
-	bool selected();
-	std::string read_menu();
+	std::optional<package> inspect(const std::filesystem::path& directory);
+	std::vector<package> discover();
+	const std::optional<package>& selected();
 }

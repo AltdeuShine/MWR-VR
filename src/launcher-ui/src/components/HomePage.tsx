@@ -4,7 +4,6 @@ import type { Notice } from "../useSettings";
 import { MotionSurface } from "./MotionSurface";
 import { HomeScene } from "./HomeScene";
 import { DecodedText } from "./DecodedText";
-import { Switch } from "./controls";
 
 export function HomePage({
   t,
@@ -13,9 +12,9 @@ export function HomePage({
   revealReady,
   runtime,
   choices,
-  gflAvailable,
-  gfl,
-  onGflChange,
+  campaigns,
+  campaignDirectory,
+  onCampaignChange,
   launching,
   checking,
   launchDisabled,
@@ -30,9 +29,9 @@ export function HomePage({
   revealReady: boolean;
   runtime: string;
   choices: Array<{ value: string; labelKey: string }>;
-  gflAvailable: boolean;
-  gfl: boolean;
-  onGflChange: (value: boolean) => void;
+  campaigns: Array<{ directory: string; name: string }>;
+  campaignDirectory: string;
+  onCampaignChange: (directory: string) => void;
   launching: boolean;
   checking: boolean;
   launchDisabled: boolean;
@@ -66,11 +65,16 @@ export function HomePage({
               ))}
             </select>
           </div>
-          {gflAvailable && (
+          {campaigns.length > 0 && (
             <div className="home-runtime">
-              <label htmlFor="gfl-campaign">{t("launcher.gflCampaign")}</label>
-              <Switch id="gfl-campaign" label={t("launcher.gflCampaign")}
-                checked={gfl} disabled={launchDisabled} onChange={onGflChange} />
+              <label htmlFor="campaign-mod">{t("launcher.campaign")}</label>
+              <select id="campaign-mod" value={campaignDirectory} disabled={launchDisabled}
+                onChange={(event) => onCampaignChange(event.currentTarget.value)}>
+                <option value="">{t("launcher.stockCampaign")}</option>
+                {campaigns.map(({ directory, name }) => (
+                  <option key={directory} value={directory}>{name}</option>
+                ))}
+              </select>
             </div>
           )}
           <button

@@ -15,7 +15,7 @@
 #include <utils/flags.hpp>
 #include <utils/hook.hpp>
 
-namespace gfl_campaign
+namespace campaign_mod
 {
 	namespace
 	{
@@ -32,33 +32,90 @@ namespace gfl_campaign
 		}
 	}
 
-	bool installed()
+	std::optional<package> inspect(const std::filesystem::path& directory)
 	{
-		const auto manifest = read_text(directory / "info.json");
-		if (!manifest) return false;
-		const auto info = nlohmann::json::parse(*manifest, nullptr, false);
-		std::error_code error;
-		return info.is_object() && info.contains("name") && info["name"] == "GFL"
-			&& info.contains("version") && info["version"] == "1.0"
-			&& std::filesystem::is_regular_file(directory / "zone/mod.ff", error)
-			&& std::filesystem::is_regular_file(directory / "maps/_load.gsc", error)
-			&& std::filesystem::is_regular_file(menu_path, error);
-	}
-
-	std::string read_menu()
-	{
-		auto source = read_text(menu_path);
-		if (!source) throw std::runtime_error("GFL: could not read " + menu_path.generic_string());
-		return std::move(*source);
-	}
-
-	bool selected()
-	{
-		const auto mod = utils::flags::get_flag("mod");
-		if (!mod) return false;
-		auto path = std::filesystem::path(*mod).lexically_normal();
+		namespace fs = std::filesystem;
+		if (directory.has_root_path() || std::find(directory.begin(), directory.end(), "..") != directory.end()) return {};
+		auto path = directory.lexically_normal();
 		if (!path.has_filename()) path = path.parent_path();
-		return _wcsicmp(path.c_str(), directory.lexically_normal().c_str()) == 0;
+		if (_wcsicmp(path.parent_path().c_str(), L"mods") || path.filename() == "." || path.filename() == ".."
+			|| path.filename().native().find_first_of(L":") != std::wstring::npos)
+			return {};
+
+		std::error_code error;
+		const auto root = fs::canonical("mods", error);
+		if (error) return {};
+		const auto actual = fs::canonical(path, error);
+		if (error || actual.parent_path() != root) return {};
+
+		// MWR registers its filesystem search paths through the Windows narrow API.
+		try
+		{
+			if (fs::path(path.string()) != path) return {};
+		}
+		catch (const std::system_error&) { return {}; }
+
+		const auto manifest = read_text(path / "info.json");
+		if (!manifest) return {};
+		const auto info = nlohmann::json::parse(*manifest, nullptr, false);
+		if (!info.is_object() || !info.contains("name") || !info["name"].is_string()) return {};
+		auto name = info["name"].get<std::string>();
+		if (name.empty()) return {};
+		if (info.contains("version") && info["version"].is_string())
+		{
+			const auto version = info["version"].get<std::string>();
+			if (!version.empty()) name += " " + version;
+		}
+
+		const bool has_zone = gfl_models::find_zone(path).has_value();
+		if (!has_zone)
+		{
+			// A present but unsupported zone must not be silently dropped.
+			std::error_code ec;
+			if (fs::exists(path / "zone/mod.ff", ec) || fs::exists(path / "mod.ff", ec)) return {};
+			bool found = false;
+			for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec))
+			{
+				if (!it->is_regular_file(ec)) continue;
+				const auto& file = it->path();
+				if (file.extension() == ".gsc" || (file.filename() == "__init__.lua"
+					&& file.parent_path().parent_path() == path / "ui_scripts"))
+				{
+					found = true;
+					break;
+				}
+			}
+			if (!found) return {};
+		}
+		return package{path, std::move(name), has_zone};
+	}
+
+	std::vector<package> discover()
+	{
+		std::vector<package> packages;
+		std::error_code ec;
+		for (std::filesystem::directory_iterator it("mods", ec), end; !ec && it != end; it.increment(ec))
+			if (auto mod = inspect(it->path())) packages.push_back(std::move(*mod));
+		std::sort(packages.begin(), packages.end(), [](const package& a, const package& b)
+		{
+			return a.directory < b.directory;
+		});
+		return packages;
+	}
+
+	const std::optional<package>& selected()
+	{
+		static const auto selection = []() -> std::optional<package>
+		{
+			if (!utils::flags::has_flag("mod")) return {};
+			if (const auto value = utils::flags::get_flag("mod"))
+			{
+				const std::filesystem::path path(std::u8string(value->begin(), value->end()));
+				if (auto mod = inspect(path)) return mod;
+			}
+			throw std::runtime_error("Campaign mod: select an installed H1 campaign under mods/<folder>.");
+		}();
+		return selection;
 	}
 
 	namespace
@@ -76,12 +133,12 @@ namespace gfl_campaign
 		{
 			constexpr auto size = asset_size * 2 + script_low + script_high + phys_low + phys_high;
 			auto* base = static_cast<unsigned char*>(VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_READWRITE));
-			if (!base) throw std::runtime_error("GFL: could not reserve campaign asset memory.");
+			if (!base) throw std::runtime_error("Campaign mod: could not reserve campaign asset memory.");
 			auto* stream = static_cast<unsigned char*>(VirtualAlloc(nullptr, stream_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
 			if (!stream)
 			{
 				VirtualFree(base, 0, MEM_RELEASE);
-				throw std::runtime_error("GFL: could not allocate the streaming buffer.");
+				throw std::runtime_error("Campaign mod: could not allocate the streaming buffer.");
 			}
 			*game::pmem_size = size;
 			*game::pmem_buffer = base;
@@ -111,7 +168,7 @@ namespace gfl_campaign
 		{
 			auto* instruction = reinterpret_cast<unsigned char*>(site);
 			if (*instruction != 0xe8 || utils::hook::follow_branch(instruction) != reinterpret_cast<void*>(expected))
-				throw std::runtime_error("GFL: unexpected MWR campaign call site.");
+				throw std::runtime_error("Campaign mod: unexpected MWR campaign call site.");
 		}
 
 		void report_actor_models()
@@ -127,13 +184,13 @@ namespace gfl_campaign
 					const auto actor = value.as<scripting::entity>();
 					const auto model = actor.get("model");
 					if (model.is<std::string>())
-						console::info("[GFL] Actor %u: %s\n", static_cast<unsigned>(actor.get_entity_reference().entnum),
+						console::info("[Campaign mod] Actor %u: %s\n", static_cast<unsigned>(actor.get_entity_reference().entnum),
 							model.as<std::string>().c_str());
 				}
 			}
 			catch (const std::exception& error)
 			{
-				console::warn("[GFL] Could not list actor models: %s\n", error.what());
+				console::warn("[Campaign mod] Could not list actor models: %s\n", error.what());
 			}
 		}
 	}
@@ -143,9 +200,8 @@ namespace gfl_campaign
 	public:
 		void post_unpack() override
 		{
-			if (!selected()) return;
-			if (!installed()) throw std::runtime_error(
-				"GFL: extract the original Girls' Frontline 1.0 release into the game folder (mods/gfl).");
+			const auto& mod = selected();
+			if (!mod) return;
 
 			constexpr uintptr_t pmem_init = 0x14038639C;
 			constexpr uintptr_t script_limit = 0x140420252;
@@ -156,21 +212,27 @@ namespace gfl_campaign
 			check_call(is_default, 0x1401F25A0);
 			constexpr unsigned char stock_limit[] = {0xc7, 0x01, 0x00, 0x00, 0x20, 0x00};
 			if (std::memcmp(reinterpret_cast<const void*>(script_limit - 2), stock_limit, sizeof(stock_limit)))
-				throw std::runtime_error("GFL: unexpected MWR script memory limit.");
+				throw std::runtime_error("Campaign mod: unexpected MWR script memory limit.");
 
-			const auto count = gfl_scripts::prepare(directory);
-			if (count != 316) throw std::runtime_error(
-				"GFL: expected all 316 scripts from the original 1.0 release. Extract the complete mods/gfl folder.");
-			gfl_models::install(directory);
-			utils::hook::set<uint32_t>(script_limit, static_cast<uint32_t>(script_low + script_high));
-			utils::hook::call(pmem_init, init_memory);
-			utils::hook::call(find_script, gfl_scripts::find_script);
-			utils::hook::call(is_default, gfl_scripts::is_default);
-			scripting::on_shutdown(gfl_scripts::release);
-			command::add("gfl_status", [] { scheduler::once(report_actor_models, scheduler::pipeline::server); });
-			console::info("[GFL] Loaded %zu campaign scripts from %s.\n", count, directory.generic_string().c_str());
+			const auto count = gfl_scripts::prepare(mod->directory);
+			if (mod->has_zone) gfl_models::install(mod->directory);
+			if (count || mod->has_zone)
+			{
+				utils::hook::set<uint32_t>(script_limit, static_cast<uint32_t>(script_low + script_high));
+				utils::hook::call(pmem_init, init_memory);
+			}
+			if (count)
+			{
+				utils::hook::call(find_script, gfl_scripts::find_script);
+				utils::hook::call(is_default, gfl_scripts::is_default);
+				scripting::on_shutdown(gfl_scripts::release);
+			}
+			const auto status = [] { scheduler::once(report_actor_models, scheduler::pipeline::server); };
+			command::add("campaign_mod_status", status);
+			command::add("gfl_status", status);
+			console::info("[Campaign mod] Loaded %zu campaign scripts from %s.\n", count, mod->directory.generic_string().c_str());
 		}
 	};
 }
 
-REGISTER_COMPONENT(gfl_campaign::component)
+REGISTER_COMPONENT(campaign_mod::component)

@@ -46,6 +46,7 @@ int main()
 			std::format("mwr-gfl-script-test-{}-{}", GetCurrentProcessId(), GetTickCount64());
 		check(std::filesystem::create_directory(folder), "could not create fixture");
 		const auto cleanup = gsl::finally([&] { std::filesystem::remove_all(folder); });
+		check(gfl_scripts::prepare(folder) == 0, "a campaign may provide only assets or menus");
 		std::filesystem::create_directory(folder / "maps");
 		std::ofstream(folder / "maps/_load.gsc") << "main() {}";
 		std::ofstream(folder / "maps/test.gsc") <<

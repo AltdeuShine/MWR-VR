@@ -23,7 +23,7 @@ struct launcher::impl
 	bool launched_{};
 	std::optional<int> pending_launch_;
 	bool pending_campaign_unlock_{};
-	bool pending_gfl_{};
+	std::string pending_campaign_directory_;
 	std::optional<std::string> probe_path_ = utils::flags::get_flag("launcher-smoke");
 	ULONGLONG started_ = GetTickCount64();
 	bool probe_failed_{};
@@ -58,7 +58,7 @@ struct launcher::impl
 						{
 							try
 							{
-								launcher_process::start_game(pending_campaign_unlock_, pending_gfl_); launched_ = true;
+								launcher_process::start_game(pending_campaign_unlock_, pending_campaign_directory_); launched_ = true;
 								result = {{"ok", true}, {"launched", true}};
 							}
 							catch (const std::exception& error) { result = {{"ok", false}, {"error", error.what()}}; }
@@ -158,7 +158,8 @@ struct launcher::impl
 			else if (request.method == "game.launch")
 			{
 				if (probe_path_) throw std::runtime_error("Game startup is unavailable in renderer probe mode.");
-				if (params.size() != (params.contains("gfl") ? 3u : 2u) || (params.contains("gfl") && !params.at("gfl").is_boolean())
+				if (params.size() != (params.contains("campaignDirectory") ? 3u : 2u)
+					|| (params.contains("campaignDirectory") && !params.at("campaignDirectory").is_string())
 					|| !params.contains("campaignUnlock") || !params.at("campaignUnlock").is_boolean()
 					|| !params.contains("warnings") || !params.at("warnings").is_array() || params.at("warnings").size() > 2)
 					throw std::runtime_error("Invalid startup parameters.");
@@ -173,7 +174,7 @@ struct launcher::impl
 				// in between; closing/reloading the window discards that approval.
 				services_.enqueue(request);
 				pending_campaign_unlock_ = unlock;
-				pending_gfl_ = params.value("gfl", false);
+				pending_campaign_directory_ = params.value("campaignDirectory", std::string{});
 				pending_launch_ = request.id;
 				return;
 			}

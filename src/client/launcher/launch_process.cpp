@@ -88,7 +88,7 @@ namespace launcher_process
 		std::filesystem::current_path(executable_path().parent_path());
 	}
 
-	void start_game(bool unlock_campaign, bool gfl)
+	void start_game(bool unlock_campaign, const std::string& campaign_directory)
 	{
 		const auto executable = executable_path();
 		auto command = launcher_bridge::quote_argument(executable.wstring());
@@ -107,11 +107,12 @@ namespace launcher_process
 			command += L" " + launcher_bridge::quote_argument(arguments[i]);
 		}
 		command += L" -singleplayer -launcher-start";
-		if (gfl)
+		if (!campaign_directory.empty())
 		{
-			if (utils::flags::has_flag("mod") || !gfl_campaign::installed())
-				throw std::runtime_error("The original GFL 1.0 campaign is unavailable.");
-			command += L" -mod mods/gfl";
+			const auto mod = campaign_mod::inspect(std::u8string(campaign_directory.begin(), campaign_directory.end()));
+			if (utils::flags::has_flag("mod") || !mod)
+				throw std::runtime_error("The selected campaign mod is unavailable.");
+			command += L" -mod " + launcher_bridge::quote_argument(mod->directory.wstring());
 		}
 		command += unlock_campaign ? L" -campaign-unlock 1" : L" -campaign-unlock 0";
 		if (command.size() >= 32767) throw std::runtime_error("The startup command is too long.");

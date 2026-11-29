@@ -34,15 +34,8 @@ namespace filesystem
 			filesystem::register_path(L".");
 			filesystem::register_path(L"overlord-mwr");
 
-			const auto mod_path = utils::flags::get_flag("mod");
-			if (gfl_campaign::selected())
-			{
-				filesystem::register_path(gfl_campaign::directory);
-			}
-			else if (mod_path.has_value())
-			{
-				throw std::runtime_error("The H2 mod-loader is unavailable in the MWR host. Install MWR LUI scripts under overlord-mwr/ui_scripts.");
-			}
+			if (const auto& mod = campaign_mod::selected())
+				filesystem::register_path(mod->directory);
 
 			utils::hook::invoke<void>(0x14040D890, name);
 		}

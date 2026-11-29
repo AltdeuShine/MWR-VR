@@ -8,7 +8,7 @@ MWR VR is an unofficial VR mod for the campaign of *Call of Duty: Modern Warfare
 
 ### **This is Beta 10, maintained by one person. Many features have been tested only on the maintainer's own machine, and stability is expected to be poor. Please treat it as a test build, not a finished product.**
 
-Most non-VR campaign mods are unsupported. Girls’ Frontline 1.0 has a dedicated loading option.
+The launcher can load H1 single-player campaign packages, including Girls’ Frontline.
 
 ## Main Features
 
@@ -61,12 +61,11 @@ Call of Duty Modern Warfare Remastered/
 
 Then start SteamVR, connect the headset and controllers, run `overlord.exe` (or the desktop shortcut) and choose Singleplayer.
 
-### Girls’ Frontline campaign
+### Campaign mods
 
-1. Extract the `mods/gfl` folder from [Loyalists’ original GFL 1.0 release](https://github.com/Loyalists/gflh1/releases/tag/1.0) into the game folder. The model file should be at `mods/gfl/zone/mod.ff`.
-2. Open the VR launcher, enable **Girls’ Frontline 1.0**, and start the campaign. The client compiles the campaign scripts and prepares a 375 MiB model cache in `zone/overlord_gfl_models.ff`. Allow extra time on the first launch.
+Extract the campaign package into the game folder so its manifest is at `mods/<folder>/info.json`. Open `overlord.exe`, choose the campaign by name and start Singleplayer. For example, [Loyalists’ original Girls’ Frontline 1.0 release](https://github.com/Loyalists/gflh1/releases/tag/1.0) appears as **GFL 1.0**. You can also launch it directly with `overlord.exe -singleplayer -mod mods/gfl`.
 
-For a dedicated shortcut, use `overlord.exe -singleplayer -mod mods/gfl`. To play the stock campaign, start the launcher with the switch off. Both campaigns use the VR client’s existing player profile.
+Use a folder name representable in the game's Windows code page. The manifest display name can use any language. The client compiles loose H1 scripts requested by the campaign, loads menu modules from `ui_scripts/<module>/__init__.lua` and prepares a local cache for a standalone H1 v66 zlib fastfile at `zone/mod.ff` or `mod.ff`. The first launch with a large fastfile takes longer. Campaigns that require other H1-Mod engine extensions need separate support. Select the stock campaign to play without a mod. Both modes use the VR client’s player profile.
 
 ## Basic Controls
 
