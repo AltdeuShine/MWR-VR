@@ -270,9 +270,30 @@ namespace vr::gameplay::hands::empty_native
 			value.weapon_hidden=weapons::combine_part_masks(value.initial_hidden,hidden);
 			return true;
 		}
+		void retire_inactive_owned(
+			const std::array<weapons::carry::instance,weapons::carry::visible_instance_capacity>* active=nullptr) noexcept
+		{
+			for (auto& v:weapon_objects)
+			{
+				const auto token=v.weapon.load();
+				const auto inst=v.instance.load();
+				const bool kept=active && token && std::any_of(active->begin(),active->end(),[&](const auto& h){
+					return h.id==weapons::weapon_identity{token,inst} &&
+						(!weapons::carry::visible_storage(h.at) || weapons::carry::stored_scene(h.id).item.id);
+				});
+				if (!kept && (v.location.load()!=weapons::carry::location::absent || v.visible || v.matrices.load()))
+				{
+					++v.generation;
+					v.location=weapons::carry::location::absent;
+					v.matrices=nullptr;
+					v.visible=false;
+				}
+			}
+		}
 		void add_owned(const head_pose_bridge::spatial_frame& spatial,bool include_held)
 		{
 			const auto held=weapons::carry::visible_instances(include_held);
+			retire_inactive_owned(&held);
 			for (const auto& carried:held)
 			{
 				if (!carried.id || !carried.id.weapon || carried.id.weapon>=512) continue;
@@ -307,7 +328,7 @@ namespace vr::gameplay::hands::empty_native
 					++v.generation; ++weapon_builds;
 				}
 				if (v.weapon.load()!=carried.id.weapon || v.instance!=carried.id.generation || v.location!=carried.at)
-				{++v.generation;v.instance=carried.id.generation;v.location=carried.at;v.matrices=nullptr;}
+				{++v.generation;v.instance=carried.id.generation;v.location=carried.at;v.matrices=nullptr;v.visible=false;}
 				v.weapon=carried.id.weapon;
 				if (v.visibility_weapon!=carried.id.weapon)
 				{
@@ -359,7 +380,7 @@ namespace vr::gameplay::hands::empty_native
             if(player_life::dead(game::CG_GetPredictedPlayerState(0)))return false;
             if ((std::to_integer<unsigned>(ps[2])>=2 && std::to_integer<unsigned>(ps[2])<=3) ||
                 // A plain turret keeps the carried weapon stowed; its grips hold the empty hands.
-                (!climbing && !turret_hands::active() && (((*reinterpret_cast<const std::uint32_t*>(ps+0x58)&0x103000) && !vehicles::presentation_allowed() && !barrett_gun::epoch()) ||
+                (!climbing && !turret_hands::active() && !barrett_gun::epoch() && (((*reinterpret_cast<const std::uint32_t*>(ps+0x58)&0x103000) && !vehicles::presentation_allowed()) ||
                 // Script-disabled weapons leave the hands empty whatever is carried.
                 (!disarmed && !weapons::carry::active() && ((*reinterpret_cast<const std::uint32_t*>(ps+0x38c)&0x1ff) ||
                     vr::h2::sp::weapon_selection_request.read())) ||
@@ -378,6 +399,7 @@ namespace vr::gameplay::hands::empty_native
 			// MWR AC-130: the view is the gunship's camera; no arms in it.
 			if(!client && head_pose_bridge::get_status().enabled && view_aimed::active())
 			{
+				retire_inactive_owned();
 				visible=false;reason="gunship camera owns view";
 				const auto previous=suppress_native;suppress_native=true;
 				const auto restore=gsl::finally([&]{suppress_native=previous;});
@@ -386,9 +408,10 @@ namespace vr::gameplay::hands::empty_native
 			// Turret/vehicle gun: native view without VR arms, unless turret_hands holds
 			// them on its fitted grips (MWR turrets draw no hands of their own).
 			if(!client && head_pose_bridge::get_status().enabled && view_aimed::mounted() && !barrett_gun::epoch() && !turret_hands::active())
-			{visible=false;reason="native turret owns the hands";add_hook.invoke<void>(client);return;}
+			{retire_inactive_owned();visible=false;reason="native turret owns the hands";add_hook.invoke<void>(client);return;}
 			if(!client && head_pose_bridge::get_status().enabled && equipment::special::notebook::camera_epoch())
 			{
+				retire_inactive_owned();
 				visible=false;reason="native UAV camera owns view";
 				const auto previous=suppress_native;suppress_native=true;
 				const auto restore=gsl::finally([&]{suppress_native=previous;});
@@ -406,6 +429,7 @@ namespace vr::gameplay::hands::empty_native
             if (!client && !scripted_control::predicted_allowed() && !disarmed && !climbing && !barrett_gun::epoch() && !turret_hands::active() &&
 				(player_life::dead(game::CG_GetPredictedPlayerState(0)) || !vehicles::presentation_allowed()))
 			{
+				retire_inactive_owned();
 				// Native cinematic props and world bodies remain native-owned.
 				// Ordinary firearm DObjs are still VR-owned during this handoff.
 				visible=false;reason="native script owns weapons";
@@ -419,7 +443,7 @@ namespace vr::gameplay::hands::empty_native
 			head_pose_bridge::spatial_frame spatial;
             // Carry retains a firearm for dismount. The fitted turret's hands
             // own this pass while mounted, rather than that suspended firearm.
-            const bool independent=filter && owned_native::active() && !vehicles::presentation_allowed() && !climbing && !turret_hands::active();
+            const bool independent=filter && owned_native::active() && !vehicles::presentation_allowed() && !climbing && !turret_hands::active() && !barrett_gun::epoch();
             const bool spatial_ready=!vehicles::presentation_allowed() && !climbing && owned_requested(spatial);
 			const auto previous=suppress_native;
             suppress_native=independent || climbing || disarmed;
@@ -427,6 +451,7 @@ namespace vr::gameplay::hands::empty_native
 			filter_native_firearms=previous_filter; // MOD-owned submissions are not legacy fallbacks.
 			if (client) return;
 			if(spatial_ready)add_owned(spatial,independent && !disarmed);
+			else retire_inactive_owned();
 			if (independent && !disarmed && weapons::carry::current_hold().weapon) { visible=false; return; }
 			if (!requested(spatial,disarmed)) { visible=false; reason="not empty or tracking unavailable"; return; }
 			auto* model=character_model();

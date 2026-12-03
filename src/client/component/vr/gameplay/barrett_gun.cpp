@@ -18,8 +18,11 @@
 #include "component/scripting.hpp"
 #include "game/game.hpp"
 #include "game/dvars.hpp"
+#include "game/scripting/execution.hpp"
 #include "loader/component_loader.hpp"
 #include <utils/native_memory.hpp>
+#include <cctype>
+#include <vector>
 
 // Mounted on sniperescape turret2 the script hides the turret and fires its
 // simulated round from geteye() along getplayerangles() while the attack
@@ -53,6 +56,11 @@ namespace vr::gameplay::barrett_gun
 		std::uint64_t next_epoch{};
 		int last_entity{-1};
 		bool support_down{}, grip_down{};
+		bool auto_gripping{}, auto_support{};
+		std::uint64_t hidden_epoch{}, seen_unload{};
+		std::vector<int> hidden_props;
+		std::atomic_uint64_t unload_generation{};
+		std::atomic_size_t hidden_count{};
 		controller_input::clock::time_point mounted_at{};
 		std::atomic<float> magnification{8.f};
 		// Main owner: native assets, lens geometry from the scope's rear rim.
@@ -105,11 +113,17 @@ namespace vr::gameplay::barrett_gun
 			std::array<float, 2> pitch{}, yaw{}; // Relative arcs: turretInfo +0x0C/+0x14, +0x10/+0x18.
 			std::array<float, 2> aim{}; // Native view pitch/yaw in degrees.
 			std::array<float, 2> grab{}; // Aim minus the hand's raw aim when the grip took the gun.
-			bool valid{};
+			bool valid{}, grab_seeded{};
 		};
-		struct eye_sample {std::uint64_t epoch{};vec eye{}, current{};}; // First and latest native eye of the mount.
-		rest bipod;           // Guarded by mutex.
-		eye_sample native_eye; // Guarded by mutex.
+		struct eye_sample {std::uint64_t epoch{};vec eye{}, current{};}; // First and latest window-shifted eye of the mount.
+		struct window_view {std::uint64_t epoch{};vec offset{};}; // Hotel window eye minus first native turret eye.
+		struct remote_sample {std::uint64_t epoch{};vec eye{};bool valid{};}; // True native turret eye for the scope camera.
+		struct free_eye {vec eye{};clock::time_point at{};};
+		rest bipod;             // Guarded by mutex.
+		eye_sample native_eye;  // Guarded by mutex.
+		window_view window;     // Guarded by mutex.
+		remote_sample remote_eye; // Guarded by mutex.
+		free_eye last_free;     // Guarded by mutex.
 		quat view_rotation(float pitch, float yaw) noexcept
 		{
 			const float p = pitch * .5f / degrees, y = yaw * .5f / degrees;
@@ -160,7 +174,7 @@ namespace vr::gameplay::barrett_gun
 			if (!b.valid || !s.epoch || b.epoch != s.epoch) return false;
 			auto aim = b.aim;
 			anchor wrist;
-			const bool steering = s.gripping && (hand || held_item::visual_wrist(1, wrist));
+			const bool steering = s.gripping && b.grab_seeded && (hand || held_item::visual_wrist(1, wrist));
 			std::array<float, 2> raw{};
 			if (steering && aim_from_hand(b, hand ? *hand : wrist.position, raw))
 			{
@@ -219,8 +233,94 @@ namespace vr::gameplay::barrett_gun
 			out.valid = true;
 			return true;
 		}
+		bool contains_icase(std::string_view haystack, std::string_view needle) noexcept
+		{
+			if (needle.empty() || haystack.size() < needle.size()) return false;
+			for (std::size_t i = 0; i + needle.size() <= haystack.size(); ++i)
+			{
+				bool match = true;
+				for (std::size_t j = 0; j < needle.size(); ++j)
+				{
+					const auto a = static_cast<unsigned char>(haystack[i + j]);
+					const auto b = static_cast<unsigned char>(needle[j]);
+					if (std::tolower(a) != std::tolower(b)) {match = false;break;}
+				}
+				if (match) return true;
+			}
+			return false;
+		}
+		void restore_window_props() noexcept
+		{
+			if (hidden_props.empty() && !hidden_epoch) return;
+			for (const int n : hidden_props)
+			{
+				if (n <= 0 || n >= 2048) continue;
+				std::uint8_t inuse{};
+				std::memcpy(&inuse, reinterpret_cast<const std::byte*>(&game::g_entities[n]) + 0xbc, 1);
+				if (!inuse) continue;
+				try
+				{
+					const scripting::entity target{game::scr_entref_t{static_cast<unsigned short>(n), 0}};
+					target.call("show");
+				}
+				catch (...) {}
+			}
+			hidden_props.clear();
+			hidden_epoch = 0;
+			hidden_count = 0;
+		}
+		void hide_window_props(int turret_entity, std::uint64_t mount_epoch) noexcept
+		{
+			if (hidden_epoch == mount_epoch) return;
+			eye_sample eye;
+			{const std::lock_guard lock(mutex);eye = native_eye;}
+			if (eye.epoch != mount_epoch) return; // Wait until window_eye is anchored.
+			restore_window_props();
+			hidden_epoch = mount_epoch;
+			const auto* player = &game::g_entities[0];
+			const auto near_anchor = [&](const float* pos) noexcept
+			{
+				const auto dist2 = [&](float ax, float ay, float az) noexcept
+				{
+					const float dx = pos[0] - ax, dy = pos[1] - ay, dz = pos[2] - az;
+					return dx * dx + dy * dy + dz * dz;
+				};
+				return dist2(player->origin[0], player->origin[1], player->origin[2]) <= 300.f * 300.f ||
+					dist2(eye.current[0], eye.current[1], eye.current[2]) <= 300.f * 300.f;
+			};
+			for (int n = 1; n < 2048; ++n)
+			{
+				if (n == turret_entity) continue;
+				const auto* e = &game::g_entities[n];
+				std::uint8_t inuse{};
+				std::memcpy(&inuse, reinterpret_cast<const std::byte*>(e) + 0xbc, 1);
+				if (!inuse || !near_anchor(e->origin)) continue;
+				try
+				{
+					const scripting::entity target{game::scr_entref_t{static_cast<unsigned short>(n), 0}};
+					std::string classname, model;
+					if (const auto c = target.get("classname"); c.is<std::string>()) classname = c.as<std::string>();
+					if (const auto m = target.get("model"); m.is<std::string>()) model = m.as<std::string>();
+					if (model.empty() || classname.starts_with("trigger")) continue;
+					if (contains_icase(model, "m82") || contains_icase(model, "barrett"))
+					{
+						target.call("hide");
+						hidden_props.push_back(n);
+					}
+				}
+				catch (...) {}
+			}
+			hidden_count = hidden_props.size();
+		}
 		void update()
 		{
+			if (const auto gen = unload_generation.load(); gen != seen_unload)
+			{
+				seen_unload = gen;
+				hidden_props.clear();
+				hidden_epoch = 0;
+				hidden_count = 0;
+			}
 			int entity{};
 			snapshot next;
 			const auto now = clock::now();
@@ -236,15 +336,26 @@ namespace vr::gameplay::barrett_gun
 					published = next;
 					return;
 				}
+				restore_window_props();
 				last_entity = -1;support_down = grip_down = false;
+				auto_gripping = auto_support = false;
 				reason = enabled() ? "not mounted" : "disabled";
 			}
 			else
 			{
 				mounted_at = now;
 				const auto input = controller_input::latest_interaction();
-				if (entity != last_entity) {++next_epoch;last_entity = entity;support_down = grip_down = false;}
+				const bool grip = input.focused && input.squeeze[1].active && input.squeeze[1].down && input.grip[1].valid;
+				const bool down = input.focused && input.squeeze[0].active && input.squeeze[0].down && input.grip[0].valid;
+				if (entity != last_entity)
+				{
+					++next_epoch;last_entity = entity;
+					// Start gripping both hands as soon as the opening cutscene / mount begins.
+					auto_gripping = true;auto_support = true;
+					grip_down = grip;support_down = down;
+				}
 				next.epoch = next_epoch;next.entity = entity;next.at = input.sampled_at;
+				hide_window_props(entity, next.epoch);
 				{
 					rest b;
 					{const std::lock_guard lock(mutex);b = bipod;}
@@ -267,8 +378,21 @@ namespace vr::gameplay::barrett_gun
 							(h ? grip_acquire_meters : support_acquire_meters);
 				};
 				// Right grip takes the gun on its pistol grip; the left the handguard.
-				const bool grip = input.focused && input.squeeze[1].active && input.squeeze[1].down && input.grip[1].valid;
-				bool gripping = previous.epoch == next.epoch && previous.gripping && grip;
+				// Initial auto-grip stays latched until a fresh Grip press-and-release.
+				if (auto_gripping && grip && !grip_down) auto_gripping = false;
+				if (auto_gripping && rested_now)
+				{
+					anchor hand;std::array<float, 2> raw{};
+					const auto ridden = riding();
+					const std::lock_guard lock(mutex);
+					if (bipod.epoch == next.epoch && bipod.valid && !bipod.grab_seeded &&
+						held_item::visual_wrist(1, hand) && aim_from_hand(ridden, hand.position, raw))
+					{
+						bipod.grab = {bipod.aim[0] - raw[0], std::remainder(bipod.aim[1] - raw[1], 360.f)};
+						bipod.grab_seeded = true;
+					}
+				}
+				bool gripping = auto_gripping || (previous.epoch == next.epoch && previous.gripping && grip);
 				if (grip && !grip_down && !gripping && close_to(1, at.wrists[1]))
 				{
 					anchor hand;std::array<float, 2> raw{};
@@ -277,17 +401,18 @@ namespace vr::gameplay::barrett_gun
 					if (held_item::visual_wrist(1, hand) && aim_from_hand(ridden, hand.position, raw))
 					{
 						bipod.grab = {bipod.aim[0] - raw[0], std::remainder(bipod.aim[1] - raw[1], 360.f)};
+						bipod.grab_seeded = true;
 						gripping = true;
 					}
 				}
 				grip_down = grip;next.gripping = gripping;
-				const bool down = input.focused && input.squeeze[0].active && input.squeeze[0].down && input.grip[0].valid;
-				bool support = previous.epoch == next.epoch && previous.support && down;
+				if (auto_support && down && !support_down) auto_support = false;
+				bool support = auto_support || (previous.epoch == next.epoch && previous.support && down);
 				if (down && !support_down && !support && close_to(0, at.wrists[0])) {support = true;++supports;}
 				support_down = down;next.support = support;
 				reason = !rested_now ? "waiting for the native eye" : gripping ? "held on bipod" : "rested on bipod";
 			}
-			// The turret eye is ~280 units below the player's skinned placement.
+			// Window-shifted Barrett hands sit ~3600 units from turret2's native placement.
 			engine_stereo_view::allow_far_placement(next.epoch != 0);
 			const std::lock_guard lock(mutex);
 			published = next;
@@ -366,8 +491,11 @@ namespace vr::gameplay::barrett_gun
 		}
 		void retire()
 		{
-			const std::lock_guard lock(asset_mutex);
-			loaded = {};searched = false;
+			{
+				const std::lock_guard lock(asset_mutex);
+				loaded = {};searched = false;
+			}
+			++unload_generation;
 		}
 		void submit()
 		{
@@ -399,6 +527,14 @@ namespace vr::gameplay::barrett_gun
 			lens.reticle_image = a.reticle;
 			lens.scene_clearance = a.clearance;
 			lens.active = true;
+			{
+				const std::lock_guard lock(mutex);
+				if (remote_eye.valid && remote_eye.epoch == s.epoch && window.epoch == s.epoch && length(window.offset) > 64.f)
+				{
+					lens.remote_origin = remote_eye.eye;
+					lens.has_remote_origin = true;
+				}
+			}
 			weapons::optics::present_external(lens, body.units_per_meter, body.generation, s.epoch | (1ull << 60));
 			++lenses;
 		}
@@ -483,6 +619,41 @@ namespace vr::gameplay::barrett_gun
 		if (native_eye.epoch != s.epoch) native_eye = {s.epoch, eye, eye};
 		else native_eye.current = eye;
 	}
+	void observe_free_eye(const game::playerState_s* ps, const float* origin) noexcept
+	{
+		if (!enabled() || !ps || !origin || mounted::attached(ps->e_flags)) return;
+		const vec eye{origin[0], origin[1], origin[2]};
+		for (float x : eye) if (!std::isfinite(x) || std::abs(x) > 1e7f) return;
+		const std::lock_guard lock(mutex);
+		last_free = {eye, clock::now()};
+	}
+	void place_view(std::uint64_t epoch, const game::playerState_s* ps, float* origin) noexcept
+	{
+		if (!epoch || !origin) return;
+		const vec native{origin[0], origin[1], origin[2]};
+		for (float x : native) if (!std::isfinite(x) || std::abs(x) > 1e7f) return;
+		const std::lock_guard lock(mutex);
+		remote_eye = {epoch, native, true};
+		if (window.epoch != epoch)
+		{
+			// Once per mount, anchor the player's eyes and VR Barrett back at the
+			// hotel building window while the scope auxiliary pass keeps `remote_eye`.
+			window = {epoch, {}};
+			const auto offset = sub(last_free.eye, native);
+			const auto age = clock::now() - last_free.at;
+			if (last_free.at != clock::time_point{} && age >= 0s && age < 3s && length(offset) > 64.f && length(offset) < 8192.f)
+				window.offset = offset;
+			else if (ps)
+			{
+				const vec body_eye{ps->origin[0], ps->origin[1], ps->origin[2] + ps->viewHeightCurrent};
+				const auto fallback = sub(body_eye, native);
+				if (std::isfinite(fallback[0]) && std::isfinite(fallback[1]) && std::isfinite(fallback[2]) &&
+					length(fallback) > 512.f && length(fallback) < 8192.f)
+					window.offset = fallback;
+			}
+		}
+		for (unsigned i = 0; i < 3; ++i) origin[i] += window.offset[i];
+	}
 	void present(const interaction_rig& parts, const rig& r, std::span<bone> solved, unsigned visible) noexcept
 	{
 		if (!epoch() || !parts.valid || r.count <= 0 || solved.size() < std::size_t(r.count)) return;
@@ -517,10 +688,12 @@ namespace vr::gameplay::barrett_gun
 					static_cast<unsigned long long>(submissions.load()), static_cast<unsigned long long>(lenses.load()),
 					magnification.load(), last_pitch.load(), last_yaw.load(), a.body != nullptr, a.scope != nullptr, a.reticle != 0,
 					a.lens[0], a.lens[1], a.lens[2], a.radius, a.clearance);
-				rest b;eye_sample eye;
-				{const std::lock_guard lock(mutex);b = bipod;eye = native_eye;}
-				console::info("[VR Barrett] bipod valid=%d gripping=%d pivot=(%.1f,%.1f,%.1f) native_eye=(%.1f,%.1f,%.1f) base_yaw=%.1f pitch=%.1f..%.1f yaw=%.1f..%.1f aim=%.2f,%.2f\n",
-					b.valid, s.gripping, b.pivot[0], b.pivot[1], b.pivot[2], eye.current[0], eye.current[1], eye.current[2],
+				rest b;eye_sample eye;window_view win;remote_sample rem;
+				{const std::lock_guard lock(mutex);b = bipod;eye = native_eye;win = window;rem = remote_eye;}
+				console::info("[VR Barrett] bipod valid=%d gripping=%d auto=%d/%d seeded=%d hidden=%zu pivot=(%.1f,%.1f,%.1f) window_eye=(%.1f,%.1f,%.1f) remote_eye=(%.1f,%.1f,%.1f) offset=(%.1f,%.1f,%.1f) base_yaw=%.1f pitch=%.1f..%.1f yaw=%.1f..%.1f aim=%.2f,%.2f\n",
+					b.valid, s.gripping, auto_gripping, auto_support, b.grab_seeded, hidden_count.load(),
+					b.pivot[0], b.pivot[1], b.pivot[2], eye.current[0], eye.current[1], eye.current[2],
+					rem.eye[0], rem.eye[1], rem.eye[2], win.offset[0], win.offset[1], win.offset[2],
 					b.base_yaw, b.pitch[0], b.pitch[1], b.yaw[0], b.yaw[1], b.aim[0], b.aim[1]);
 			});
 		}

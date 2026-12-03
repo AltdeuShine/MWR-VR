@@ -37,7 +37,10 @@ namespace vr::gameplay::weapons::ads_alignment
 	{
 		// Ownership is the physical grip lease, not proximity or a second
 		// controller merely pointing at the same place as the firing hand.
-		return tracked_hold(input,owner) && owner.support!=hand::none;
+		// MWR (user report): a one-handed hold (pistol, rifle without the
+		// foregrip) raised to the eye also aims; H2 required the support hand.
+		// A held support hand must still be tracked (tracked_hold).
+		return tracked_hold(input,owner);
 	}
 	inline sample measure(hands::vec head,hands::vec head_forward,hands::vec muzzle,
 		const std::array<hands::vec,3>& axis,float units) noexcept

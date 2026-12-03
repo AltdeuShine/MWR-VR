@@ -5,6 +5,7 @@
 #include "falling_item_presenter.hpp"
 #include "weapon_instance_cache.hpp"
 #include "weapon_carry_runtime.hpp"
+#include "weapon_render_owner.hpp"
 #include "interaction_debug.hpp"
 #include "viewmodel_visibility.hpp"
 #include "weapon_render_pose.hpp"
@@ -131,7 +132,8 @@ namespace vr::gameplay::weapons::cylinder
 			if (!p.models || p.models!=find_assets(p.view.definition)) continue;
 			const auto live=current(p.view.owner.id());
 			const bool coherent=live.active && !live.fault && live.ammo.instance_generation==p.view.ammo.instance_generation;
-			if (coherent && now>=p.at && now-p.at<=150ms && p.view.ammo.loader_hand!=hand::none && live.ammo.loader_hand!=hand::none)
+			if (coherent && (!carry::active() || same_render_carrier(p.view.owner,carry::held(p.view.owner.id()))) &&
+				now>=p.at && now-p.at<=150ms && p.view.ammo.loader_hand!=hand::none && live.ammo.loader_hand!=hand::none)
 				for (size_t n=0;n<13;++n)
 				{
 					if (n && (n-1)%6>=size_t(p.view.ammo.held_rounds)) continue;

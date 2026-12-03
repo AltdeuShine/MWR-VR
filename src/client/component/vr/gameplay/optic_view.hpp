@@ -28,11 +28,15 @@ namespace vr::gameplay::weapons::optics
 		float pupil_radius{1.f};
 		float scene_clearance{}; // Model units, zero retains ordinary optical clipping.
 		bool thermal{}; // Admitted optic capability, retained even before ADS activates its image.
+		hands::vec remote_origin{}; // Optional world-space camera origin for private scope rendering (MWR Barrett).
+		bool has_remote_origin{};
 	};
 	inline bool same_view(const view& a,const view& b) noexcept
 	{
 		return a.active==b.active && a.center.valid==b.center.valid && a.center.position==b.center.position &&
 			a.center.solve_origin==b.center.solve_origin && a.axis==b.axis && a.radius==b.radius &&
-			a.magnification==b.magnification && a.reticle_image==b.reticle_image && a.pupil_radius==b.pupil_radius && a.scene_clearance==b.scene_clearance && a.thermal==b.thermal;
+			a.magnification==b.magnification && a.reticle_image==b.reticle_image && a.pupil_radius==b.pupil_radius &&
+			a.scene_clearance==b.scene_clearance && a.thermal==b.thermal &&
+			a.has_remote_origin==b.has_remote_origin && (!a.has_remote_origin || a.remote_origin==b.remote_origin);
 	}
 }

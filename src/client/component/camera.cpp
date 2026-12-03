@@ -73,6 +73,8 @@ namespace camera
 			std::array<float,3> carrier{},eye{};float yaw{};
 			std::uint64_t followed{},misses{};
 		} mounted_probe;
+		// Gun arc centre relative to the carrier heading, acquired once per seat.
+		struct mounted_centre_state {std::uint64_t owner{},revision{};float offset{},centre{};} mounted_centre;
 		bool mounted_hand_aim()
 		{
 			if (!vr::gameplay::view_aimed::mounted() || vr::gameplay::view_aimed::active() || vr::gameplay::barrett_gun::epoch()) return false;
@@ -267,6 +269,7 @@ namespace camera
 				{linked_vehicle=true;break;}
 				linked=vr::gameplay::scripted_motion::linked_parent(linked);
 			}
+			vr::gameplay::barrett_gun::observe_free_eye(ps, game::refdef->org);
 			const bool gunship = vr::gameplay::view_aimed::gunship();
 			static bool was_gunship{};
 			static std::uint64_t gunship_epoch{};
@@ -292,6 +295,7 @@ namespace camera
 			// its entry heading and the head turns and moves freely.
 			else if (const auto barrett = vr::gameplay::barrett_gun::epoch())
 			{
+				vr::gameplay::barrett_gun::place_view(barrett, ps, game::refdef->org);
 				vr::gameplay::barrett_gun::observe_native_eye(game::refdef->org);
 				request = {{vr::game_view::camera_owner::script, vr::game_view::head_rotation::free,
 					vr::game_view::head_translation::tracked}, barrett | (1ull << 61)};
@@ -323,11 +327,27 @@ namespace camera
 				std::array<float,3> eye{};
 				// Boarding as a passenger and taking the gun may share one DObj,
 				// but their authored eye anchors are different seats.
-				if(carrier_ready && mounted_view.update(std::uint64_t(entity)|(vehicle?1ull<<32:0)|(hand_aim?1ull<<33:0),identity,
+				const std::uint64_t seat_owner=std::uint64_t(entity)|(vehicle?1ull<<32:0)|(hand_aim?1ull<<33:0);
+				if(carrier_ready && mounted_view.update(seat_owner,identity,
 					ps->commandTime,carrier,native_eye,eye))
 				{
 					if(hand_aim)std::copy(eye.begin(),eye.end(),game::refdef->org);
 					if(vehicle)carrier_rotation.source=mounted_view.revision();
+					// The seat faces the gun's arc centre (user): the physical head
+					// heading at entry looks along it, as do the neutral handles.
+					std::array<float,2> centre{};
+					// Once per gun: a carrier re-acquisition must not re-centre the view.
+					if(hand_aim && mounted_centre.owner!=seat_owner &&
+						vr::mounted_camera_transport::seat_centre({ps->viewAngleClampBase[0],ps->viewAngleClampBase[1]},
+							{ps->viewAngleClampRange[0],ps->viewAngleClampRange[1]},centre))
+						mounted_centre={seat_owner,mounted_view.revision(),std::remainder(centre[1]-
+							(vehicle?vr::mounted_camera_transport::heading(carrier_rotation.axis):0.f),360.f),centre[1]};
+					if(hand_aim && mounted_centre.owner==seat_owner)
+					{
+						carrier_rotation.axis=vr::mounted_camera_transport::turned(vehicle?carrier_rotation.axis:
+							vr::pose_filter::identity,mounted_centre.offset);
+						carrier_rotation.source=mounted_view.revision();
+					}
 					++mounted_probe.followed;
 				}
 				else {mounted_view.reset();++mounted_probe.misses;} // Missing carrier: use the current native eye.
@@ -339,12 +359,32 @@ namespace camera
 				// Seat the current physical head at the authored eye once on gun
 				// entry. Keep subsequent head motion 1:1 in the shared hand frame.
 				if(hand_aim && carrier_ready)request.position_epoch=request.epoch;
+				if(hand_aim && mounted_centre.owner==seat_owner && mounted_centre.revision==mounted_view.revision())
+					request.policy.entry=vr::game_view::camera_entry::align;
 				if(carrier_rotation.source)
 				{
 					request.policy.script=vr::game_view::script_rotation::additive;
 					request.policy.source=vr::game_view::rotation_source::tag;
 				}
 			}
+			// Script link with a clamped view (coup car, story rigs): the native
+			// clamp dropped the HMD yaw sent in the command, so the head stopped at
+			// the clamp edge (user report). Use H2's vehicle scene camera instead:
+			// the native view yaw carries the rig, the head looks around freely.
+			// The command side stops feeding the head (controller_component).
+			static bool was_clamped{};
+			static std::uint64_t clamped_epoch{};
+			const bool clamped = request.epoch == 0 && vr::gameplay::scripted_motion::clamped_link(ps);
+			if (clamped && !was_clamped) ++clamped_epoch;
+			was_clamped = clamped;
+			if (clamped)
+			{
+				const auto translation = request.policy.translation;
+				request = {vr::game_view::camera_profiles::vehicle, clamped_epoch | (1ull << 57)};
+				if (translation == vr::game_view::head_translation::fixed)
+					request.policy.translation = translation;
+			}
+			if (!mounted_hand_aim()) mounted_centre={};
 			if (!mounted_hand_aim() && !linked_vehicle) {mounted_view.reset();mounted_probe.active=false;}
 			// Real crouch/prone already lowers the tracked head: cancel the native
 			// eye-height drop up to that much so the view is not lowered twice.
@@ -359,6 +399,17 @@ namespace camera
 				camera_origin[0] = game::refdef->org[0];
 				camera_origin[1] = game::refdef->org[1];
 				camera_origin[2] = game::refdef->org[2];
+				// Clamped link: scripts read the composed look direction (head
+				// included) through getplayerangles, not the clamped native view.
+				// Any clamped link (also carrier-owned rigs): the command side
+				// stops feeding the head for all of them.
+				if (vr::gameplay::scripted_motion::clamped_link(ps))
+				{
+					const auto& f = game::refdef->axis[0];
+					vr::gameplay::scripted_motion::publish_view(
+						-std::asin(std::clamp(f[2], -1.f, 1.f)) * 57.295779513f,
+						std::atan2(f[1], f[0]) * 57.295779513f);
+				}
 				// Javelin CLU at the eye: only the scene/HUD camera moves to the
 				// launcher (tracking and hand space stay HMD-owned), as on H2.
 				// The Stinger's held heading is ours, not a script camera: keep the display.
@@ -503,6 +554,8 @@ namespace camera
 					mounted_probe.active,mounted_probe.vehicle,mounted_probe.entity,mounted_view.revision(),
 					mounted_probe.followed,mounted_probe.misses,mounted_probe.carrier[0],mounted_probe.carrier[1],mounted_probe.carrier[2],
 					mounted_probe.yaw,mounted_probe.eye[0],mounted_probe.eye[1],mounted_probe.eye[2]);
+				console::info("[VR mounted centre] revision=%llu centre_yaw=%.2f carrier_offset=%.2f\n",
+					mounted_centre.revision,mounted_centre.centre,mounted_centre.offset);
 				vr::head_pose_bridge::spatial_frame frame;
 				if(vr::head_pose_bridge::get_spatial_frame(frame))
 					console::info("[VR mounted head] eye=(%.3f,%.3f,%.3f) yaw=%.3f pitch=%.3f\n",

@@ -21,7 +21,7 @@ namespace vr::gameplay::weapons
 			const muzzle_frame& muzzle, bool allowed, controller_input::clock::time_point now) noexcept
 		{
 			const bool discontinuity = continuity_.update(input, now);
-			last_reason = !allowed ? "not allowed" : !ads_alignment::supported(input,owner) ? "no tracked two-hand hold" :
+			last_reason = !allowed ? "not allowed" : !ads_alignment::supported(input,owner) ? "no tracked hold" :
 				!ready(muzzle, owner, input.reference_generation, now) ? "muzzle not ready" :
 				muzzle.input_sequence > input.sequence ? "muzzle ahead of input" : !valid_translation(muzzle) ? "invalid ADS translation" :
 				!ads_alignment::valid_sight_distance(muzzle.ads_sight_to_muzzle_meters) ? "invalid sight distance" : "aligned check";

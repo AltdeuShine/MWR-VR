@@ -14,6 +14,8 @@
 #include "menu_overlay.hpp"
 #include "movie_presentation.hpp"
 #include "dxvk_interop.hpp"
+#include "openvr_vulkan.hpp"
+#include "component/console.hpp"
 
 #include <openvr.h>
 
@@ -1273,6 +1275,12 @@ namespace vr::openvr
 				return fail(runtime_state::fatal_for_vr, "IVRCompositor::WaitGetPoses",
 					pose_result, compositor_error_name(pose_result));
 			}
+			if (openvr_vulkan::active())
+			{
+				// Explicit timing: the frame's GPU start timestamp goes on DXVK's queue.
+				const openvr_vulkan::queue_lock queue(false);
+				(void)compositor_api_->SubmitExplicitTimingData();
+			}
 			if (submitted_native_pair_id_ != 0)
 			{
 				// WaitGetPoses is the first documented next-frame boundary after the
@@ -1357,6 +1365,17 @@ namespace vr::openvr
 			{
 				const auto eye_transform = system_->GetEyeToHeadTransform(index == 0 ? Eye_Left : Eye_Right);
 				eye_positions[index] = {eye_transform.m[0][3], eye_transform.m[1][3], eye_transform.m[2][3]};
+				// The native renderer shares one camera axis for both eyes. A canted
+				// display (Pimax without parallel projections) gets an image rotated by
+				// its cant: wrong stereo and misplaced view edges. OpenXR rejects it.
+				const float cant = std::atan2(eye_transform.m[0][2], eye_transform.m[2][2]) * 57.29578f;
+				if (std::abs(cant) > 0.5f && !canted_reported_[index])
+				{
+					canted_reported_[index] = true;
+					console::warn("[VR] OpenVR %s eye display is canted %.1f deg; MWR VR renders parallel eyes. "
+						"Turn on parallel projections in the headset software (Pimax Play: Parallel Projections)\n",
+						index == 0 ? "left" : "right", cant);
+				}
 			}
 
 			std::array<engine_stereo_bridge::eye_projection, 2> projections{};
@@ -1464,13 +1483,15 @@ namespace vr::openvr
 				status_.last_error = "D3D11 graphics device is unavailable";
 				return false;
 			}
-			// DXVK cannot share D3D11 textures with SteamVR's compositor; only the
-			// OpenXR backend binds DXVK's Vulkan device (openxr_vulkan.cpp).
-			if (Microsoft::WRL::ComPtr<IUnknown> dxvk;
-			    SUCCEEDED(graphics.device->QueryInterface(__uuidof(IDXGIVkInteropDevice1), &dxvk)))
+			// DXVK cannot share D3D11 textures with SteamVR's compositor; its eye
+			// and overlay textures go to OpenVR as DXVK VkImages (openvr_vulkan.cpp).
+			Microsoft::WRL::ComPtr<IUnknown> dxvk;
+			if (FAILED(graphics.device->QueryInterface(__uuidof(IDXGIVkInteropDevice1), &dxvk)))
+				openvr_vulkan::deactivate();
+			else if (!openvr_vulkan::activate(graphics.device.Get()))
 			{
 				status_.state = runtime_state::fatal_for_vr;
-				status_.last_error = "The Vulkan renderer (DXVK) needs the OpenXR backend; select OpenXR in the launcher";
+				status_.last_error = "DXVK did not expose its Vulkan device handles";
 				return false;
 			}
 
@@ -1549,6 +1570,21 @@ namespace vr::openvr
 				return result;
 			}
 			compositor_api_->SetTrackingSpace(TrackingUniverseStanding);
+			if (openvr_vulkan::active())
+			{
+				std::string extensions, error;
+				if (!openvr_vulkan::check_device(compositor_api_, system_, extensions, error))
+				{
+					const auto result = fail(runtime_state::fatal_for_vr, "IVRSystem::GetOutputDevice", -1, error);
+					teardown_preserving_error();
+					return result;
+				}
+				// WaitGetPoses must not use DXVK's queue from outside its lock.
+				compositor_api_->SetExplicitTimingMode(
+					VRCompositorTimingMode_Explicit_ApplicationPerformsPostPresentHandoff);
+				console::info("[VR] DXVK detected: OpenVR submits DXVK Vulkan images; "
+					"SteamVR device extensions: %s\n", extensions.c_str());
+			}
 			menu_overlay_.initialize(VROverlay());
 			status_.session_created = true;
 
@@ -1672,11 +1708,16 @@ namespace vr::openvr
 			{
 				diagnostics::record_trace(diagnostics::trace_event::runtime_teardown_stage,
 					1, submitted_native_pair_id_);
-				VR_Shutdown();
+				{
+					// vrclient may wait on or release its work on DXVK's queue.
+					const openvr_vulkan::queue_lock queue(false);
+					VR_Shutdown();
+				}
 				diagnostics::record_trace(diagnostics::trace_event::runtime_teardown_stage,
 					2, submitted_native_pair_id_);
 				system_ = nullptr;
 			}
+			openvr_vulkan::deactivate();
 			menu_overlay_.runtime_detached();
 			compositor_api_ = nullptr;
 			discard_prepared_native_pair(false);
@@ -1918,6 +1959,16 @@ namespace vr::openvr
 			// handle, cross-device import, CPU readback, compatibility path, or Flush exists.
 			Texture_t texture{prepared_native_pair_[index].color.Get(),
 				TextureType_DirectX, ColorSpace_Linear};
+			std::optional<openvr_vulkan::texture> vulkan;
+			if (openvr_vulkan::active())
+			{
+				vulkan.emplace(prepared_native_pair_[index].color.Get(), ColorSpace_Linear);
+				if (!*vulkan)
+				{
+					++status_.direct_submit_failures;
+					return VRCompositorError_InvalidTexture;
+				}
+			}
 			const VRTextureBounds_t bounds{0.0f, 0.0f, 1.0f, 1.0f};
 			diagnostics::gpu_interop_entered(
 				reinterpret_cast<std::uintptr_t>(prepared_native_pair_[index].color.Get()), index);
@@ -1927,7 +1978,7 @@ namespace vr::openvr
 			});
 			const auto submit_started = pacing_clock::now();
 			const auto result = compositor_api_->Submit(index == 0 ? Eye_Left : Eye_Right,
-				&texture, &bounds, Submit_Default);
+				vulkan ? vulkan->get() : &texture, &bounds, Submit_Default);
 			const auto submit_us = elapsed_microseconds(submit_started);
 			record_duration(submit_us, status_.submit_call_count,
 				status_.submit_last_us, status_.submit_max_us, status_.submit_total_us);
@@ -1942,6 +1993,12 @@ namespace vr::openvr
 			diagnostics::record_trace(diagnostics::trace_event::runtime_submit_result,
 				index, static_cast<std::uint64_t>(result));
 			return result;
+		}
+
+		void clear_last_submitted_frame() const
+		{
+			const openvr_vulkan::queue_lock queue(false);
+			compositor_api_->ClearLastSubmittedFrame();
 		}
 
 		void retain_prepared_pair_until_wait_get_poses(
@@ -1988,6 +2045,13 @@ namespace vr::openvr
 			{
 				results[index] = submit_eye(index);
 			}
+			if (openvr_vulkan::active())
+			{
+				// Explicit_ApplicationPerformsPostPresentHandoff: the compositor
+				// starts this frame only after the handoff (DXVK queue access).
+				const openvr_vulkan::queue_lock queue(false);
+				compositor_api_->PostPresentHandoff();
+			}
 			begin_submitted_pair_timing();
 
 			const auto accepted_eye_mask =
@@ -2013,7 +2077,7 @@ namespace vr::openvr
 					? results[0] : results[1];
 				status_.last_xr_result = failed_result;
 				status_.last_xr_result_name = compositor_error_name(failed_result);
-				compositor_api_->ClearLastSubmittedFrame();
+				clear_last_submitted_frame();
 				if (probing) ++status_.submit_format_probe.clear_last_frame_calls;
 				std::string suspension_error;
 				if (!require_suspended_native_acquisition(suspension_error))
@@ -2076,7 +2140,7 @@ namespace vr::openvr
 				// UNORM acceptance is useful diagnostic evidence, but quantizing the H2
 				// HDR scene is not an eligible production fallback. Retire this one-shot
 				// frame at the documented boundary and return to tracking-only operation.
-				compositor_api_->ClearLastSubmittedFrame();
+				clear_last_submitted_frame();
 				++status_.submit_format_probe.clear_last_frame_calls;
 				++status_.submitted_frames;
 				++status_.compositor_render_count;
@@ -2208,6 +2272,7 @@ namespace vr::openvr
 		prepared_frame prepared_frame_{};
 		std::array<native_render_session::eye_target, 2> prepared_native_pair_{};
 		std::uint64_t prepared_native_pair_id_{};
+		std::array<bool, 2> canted_reported_{}; // Once per process: eye-to-head cant warning.
 		std::uint64_t submitted_native_pair_id_{};
 		pacing_clock::time_point prepared_pair_started_at_{};
 		std::uint64_t prepared_pair_pending_presents_{};

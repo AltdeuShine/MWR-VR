@@ -21,7 +21,7 @@ namespace vr::gameplay::ads_sprint
 	inline constexpr std::uint32_t filter_mask(std::uint32_t mask, boundary point, bool enabled) noexcept
 	{ return enabled ? mask & ~(button_boundary(point) ? ads_button : ads_flag) : mask; }
 
-	// The native caller at 68FBA1 relies on this leaf preserving RCX: its next
+	// Native callers (MWR 0x1404A143B..; H2 68FBA1) rely on this leaf preserving RCX: the next
 	// CALL to PM_CheckDuck does not reload pmove. A normal C++ detour only obeys
 	// the public Win64 ABI and can leave RCX pointing at PS instead. Preserve the
 	// original leaf's complete outgoing volatile state around our post-policy.
@@ -54,13 +54,20 @@ namespace vr::gameplay::ads_sprint
 		std::array<std::uint8_t, 10> bytes;
 		std::size_t size;
 	};
-	// H2 SP: PM sprint continuation/start predicates. Verify every site before
-	// installing any of them. +0x2ac is lean, not ADS; it is deliberately untouched.
+	// MWR SP: PM sprint continuation (0x14049DC30, "stop sprint") and start
+	// (0x14049DCE0, "cannot start") predicates, called from PM_UpdateSprint
+	// 0x14049EF90. Same tests as H2 (0x14068C112/15C/1FB/21C) with H1 registers:
+	// the flag mask is built at run time ((~flags>>7)&0x8000|0x18) in EAX.
+	// Verify every site before installing any of them. RBX is the PS at all four.
 	inline constexpr std::array sites{
-		native_site{0x14068C112, 0x14068C117, 0x14068C18A, 0, {0x44,0x85,0xc9,0x75,0x73}, 5},
-		native_site{0x14068C15C, 0x14068C166, 0x14068C18A, 0, {0x85,0xd7,0x75,0x2a,0x8b,0x8b,0xc0,0x02,0,0}, 10},
-		native_site{0x14068C1FB, 0x14068C204, 0x14068C1B6, 0, {0x85,0xcf,0x75,0xb7,0xb9,0x18,0x80,0,0}, 9},
-		native_site{0x14068C21C, 0x14068C226, 0x14068C1B6, 0x14068C239, {0x85,0xd1,0x75,0x96,0x0f,0xba,0xe2,0x0d,0x73,0x13}, 10}};
+		// test [rcx+0x54],eax ; jne stop
+		native_site{0x14049DC50, 0x14049DC55, 0x14049DCC5, 0, {0x85,0x41,0x54,0x75,0x70}, 5},
+		// test edi,edx ; jne stop ; mov ecx,[rbx+0x2a4] (weapon state; H2 +0x2c0)
+		native_site{0x14049DC97, 0x14049DCA1, 0x14049DCC5, 0, {0x85,0xd7,0x75,0x2a,0x8b,0x8b,0xa4,0x02,0,0}, 10},
+		// test edi,ecx ; jne refuse ; mov eax,edx
+		native_site{0x14049DD3B, 0x14049DD41, 0x14049DCF6, 0, {0x85,0xcf,0x75,0xb7,0x8b,0xc2}, 6},
+		// test edx,eax ; jne refuse ; bt edx,13 ; jnc other
+		native_site{0x14049DD4E, 0x14049DD58, 0x14049DCF6, 0x14049DD6B, {0x85,0xc2,0x75,0xa4,0x0f,0xba,0xe2,0x0d,0x73,0x13}, 10}};
 
 	// Entered by JMP with the native RSP aligned to 16. The callback receives
 	// (PS, original mask, tested value, boundary), returns their filtered AND.
@@ -76,9 +83,14 @@ namespace vr::gameplay::ads_sprint
 		const Gp registers[]{rax, rcx, rdx, r8, r9, r10, r11};
 		for (int i = 0; i < 7; ++i) a.mov(qword_ptr(rsp, 0x20 + i * 8), registers[i]);
 		for (int i = 0; i < 6; ++i) a.movdqu(xmmword_ptr(rsp, 0x60 + i * 16), xmm(i));
-		if (button_boundary(point)) a.mov(r8d, edi);
-		else a.mov(r8d, point == boundary::sustain_flags ? r9d : edx);
-		if (point != boundary::sustain_buttons) a.mov(edx, ecx);
+		// Tested value -> R8D and mask -> EDX (value first: start_flags tests EDX).
+		switch (point)
+		{
+		case boundary::sustain_flags: a.mov(r8d, dword_ptr(rbx, 0x54)); a.mov(edx, eax); break;
+		case boundary::sustain_buttons: a.mov(r8d, edi); break;
+		case boundary::start_buttons: a.mov(r8d, edi); a.mov(edx, ecx); break;
+		case boundary::start_flags: a.mov(r8d, edx); a.mov(edx, eax); break;
+		}
 		a.mov(rcx, rbx);
 		a.mov(r9d, static_cast<std::uint32_t>(point));
 		a.mov(rax, policy); a.call(rax); a.test(eax, eax);
@@ -86,8 +98,8 @@ namespace vr::gameplay::ads_sprint
 		for (int i = 0; i < 7; ++i) a.mov(registers[i], qword_ptr(rsp, 0x20 + i * 8));
 		a.lea(rsp, ptr(rsp, 0xc0));
 		a.jnz(reject);
-		if (point == boundary::sustain_buttons) a.mov(ecx, dword_ptr(rbx, 0x2c0));
-		if (point == boundary::start_buttons) a.mov(ecx, 0x8018);
+		if (point == boundary::sustain_buttons) a.mov(ecx, dword_ptr(rbx, 0x2a4));
+		if (point == boundary::start_buttons) a.mov(eax, edx);
 		if (point == boundary::start_flags) { a.bt(edx, 13); a.jnc(other); }
 		a.bind(done); a.jmp(qword_ptr(resume_address));
 		a.bind(reject); a.jmp(qword_ptr(blocked_address));

@@ -39,5 +39,12 @@ namespace enemy_combat_tests
 			check(!bite_branch(native), "Changed field, branch or opcode rejects the dog hook");
 			native[i] ^= 1;
 		}
+		native[2]=0x8b;native[6]=0xd9;
+		const auto mwr=bite_branch(native);
+		check(mwr && mwr->source==1 && mwr->target==14,"MWR canonical dog fields bind the same native bite return");
+		for(unsigned i=0;i<prefix.size();++i)
+		{
+			native[i]^=1;check(!bite_branch(native),"Changed MWR dog branch rejects the hook");native[i]^=1;
+		}
 	}
 }

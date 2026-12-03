@@ -544,6 +544,7 @@ inline void expect_native_game_view()
 		vr::game_view::camera_profiles::authored})
 	{
 		std::array<matrix3,3> canonical{};
+		std::array<std::array<float,2>,3> canonical_input{};
 		for(bool alternate:{false,true})
 		{
 			reset();configure_target(true);set_enabled(true);set_world_scale(40);
@@ -574,9 +575,19 @@ inline void expect_native_game_view()
 				auto* input=scripted?authored_angles:normal;native_axis(input[1],axis);
 				require(apply_camera(origin, axis, time, input, vr::game_view::camera_request{policy, epoch, scripted?700ull:0ull}, &authored),"camera policy admits the resume fixture");
 				matrix3 actual;std::memcpy(actual.data(),axis,sizeof(axis));
-				if(!alternate)canonical[stage]=actual;
-				else for(unsigned row=0;row<3;++row)for(unsigned col=0;col<3;++col)
-					require(std::abs(actual[row][col]-canonical[stage][row][col])<.003f,"all camera policies reject a 180-degree Euler-branch view reversal");
+				if(!alternate){canonical[stage]=actual;canonical_input[stage]={normal[0],normal[1]};}
+				else
+				{
+					for(unsigned row=0;row<3;++row)for(unsigned col=0;col<3;++col)
+						require(std::abs(actual[row][col]-canonical[stage][row][col])<.003f,"all camera policies reject a 180-degree Euler-branch view reversal");
+					if(!scripted)
+					{
+						require(std::abs(std::remainder(normal[1]-canonical_input[stage][1],360.f))<1.f,
+							"upright recovery keeps native movement yaw aligned instead of reversing 180 degrees");
+						require(std::abs(std::remainder(normal[0]-canonical_input[stage][0],360.f))<1.f && std::abs(normal[0])<85.f,
+							"upright recovery keeps native pitch canonical instead of clamping at +-85 degrees");
+					}
+				}
 				if(stage)for(unsigned row=0;row<3;++row)for(unsigned col=0;col<3;++col)
 						require(std::abs(actual[row][col]-canonical[0][row][col])<.003f,std::format("resume view mismatch policy={} alternate={} stage={} cell={}/{} before={} after={}",
 							vr::game_view::name(policy),alternate,stage,row,col,canonical[0][row][col],actual[row][col]));

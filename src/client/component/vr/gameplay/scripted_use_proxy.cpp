@@ -54,20 +54,50 @@ namespace vr::gameplay::interaction::scripted_use
 			std::copy_n(model->bounds.midPoint,3,out.volume.center.begin());std::copy_n(model->bounds.halfSize,3,out.volume.half.begin());
 			out.volume.valid=true;return true;
 		}
+		// Unnamed script-spawned model: exactly one live script_model with this
+		// model name near the trigger centre. Ambiguity fails closed.
+		std::optional<scripting::entity> find_model(std::string_view model,const vec& around,float radius_m)
+		{
+			const float radius=(radius_m+.5f)*39.3701f;
+			std::optional<scripting::entity> found;
+			for(int n=1;n<2048;++n)
+			{
+				const auto* entity=&game::g_entities[n];
+				if(!read<unsigned char>(entity,0xbc) || !entity->script_classname)continue;
+				const auto* classname=game::SL_ConvertToString(entity->script_classname);
+				if(!classname || std::string_view(classname)!="script_model")continue;
+				const vec origin{entity->origin[0],entity->origin[1],entity->origin[2]};
+				const auto distance=hands::length(hands::sub(origin,around));
+				if(!std::isfinite(distance) || distance>radius)continue;
+				const scripting::entity candidate{game::scr_entref_t{static_cast<unsigned short>(n),0}};
+				const auto name=candidate.get("model");
+				if(!name.is<std::string>() || name.as<std::string>()!=model)continue;
+				if(found)return {};
+				found=candidate;
+			}
+			return found;
+		}
 		void observe_dsm(const binding& definition,snapshot& out)
 		{
 			const auto trigger=scripting::call("getent",{std::string(definition.trigger),"targetname"});
 			if(!trigger.is<scripting::entity>())return;
 			out.trigger=key(trigger.as<scripting::entity>());if(!out.trigger)return;
 			out.native_center=read<vec>(&game::g_entities[out.trigger.entity],0xdc);
-			const auto visual=scripting::call("getent",{std::string(definition.visual),"targetname"});
-			if(!visual.is<scripting::entity>())return;
-			out.visual=key(visual.as<scripting::entity>());
+			out.max_offset_m=definition.max_offset_m;
+			std::optional<scripting::entity> visual;
+			if(!definition.visual.empty())
+			{
+				const auto named=scripting::call("getent",{std::string(definition.visual),"targetname"});
+				if(named.is<scripting::entity>())visual=named.as<scripting::entity>();
+			}
+			else visual=find_model(definition.visual_model,out.native_center,definition.max_offset_m);
+			if(!visual)return;
+			out.visual=key(*visual);
 			const scripting::entity level{*game::levelEntityId};const auto flags=level.get("flag");
 			if(!flags.is<scripting::array>())return;
-			const auto ready=flags.as<scripting::array>().get(std::string("dsm_ready_to_use"));
+			const auto ready=flags.as<scripting::array>().get(std::string(definition.ready_flag));
 			if(!ready.is<int>() || !ready.as<int>())return;
-			out.enabled=observe_visual(visual.as<scripting::entity>(),out,definition.tag);
+			out.enabled=observe_visual(*visual,out,definition.tag);
 		}
 		bool live_key(target_key value)
 		{

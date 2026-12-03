@@ -803,8 +803,12 @@ namespace game
 		char __pad_view_height_target[4];
 		float viewHeightCurrent;
 		char __pad4[12];
-		char __pad_view_clamp[12];
+		// Turret/vehicle-gun view clamp (pitch, yaw); live Heat minigun 241+-75 yaw.
+		float viewAngleClampBase[2];
+		float viewAngleClampRange[2];
 	};
+	static_assert(offsetof(playerState_s, viewAngleClampBase) == 0x12C);
+	static_assert(offsetof(playerState_s, viewAngleClampRange) == 0x134);
 
 	static_assert(offsetof(playerState_s, commandTime) == 76);
 	static_assert(offsetof(playerState_s, pm_flags) == 0x54);

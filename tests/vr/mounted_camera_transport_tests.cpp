@@ -88,5 +88,38 @@ int main()
 		game_view::camera_rig passenger;mount.position_epoch=0;
 		assert(near(passenger.compose(tracked,mount,&reference).head_offset,tracked.head_meters));
 	}
+	{
+		// Live view clamps: Heat minigun and airlift Mk19 (pitch, yaw).
+		using mounted_camera_transport::seat_centre;
+		std::array<float,2> centre{};
+		assert(seat_centre({352.5f,241.f},{37.5f,75.f},centre) && std::abs(centre[0])<1e-4f && std::abs(centre[1]+119.f)<1e-3f);
+		assert(seat_centre({19.69f,309.46f},{21.f,40.f},centre) && std::abs(centre[0])<1e-4f && std::abs(centre[1]+50.54f)<1e-3f);
+		// Level lies outside a downward-only arc: the nearest arc edge.
+		assert(seat_centre({30.f,10.f},{20.f,40.f},centre) && std::abs(centre[0]-10.f)<1e-4f);
+		assert(!seat_centre({0,0},{0,0},centre) && !seat_centre({0,NAN},{10,10},centre));
+		const auto turned=mounted_camera_transport::turned(pose_filter::identity,90.f);
+		assert(near(turned[0],{0,1,0}) && near(turned[1],{-1,0,0}) && near(turned[2],{0,0,1}));
+		assert(std::abs(mounted_camera_transport::heading(mounted_camera_transport::turned(turned,-135.f))+45.f)<1e-3f);
+	}
+	{
+		// Gun entry aligns the physical heading to the arc centre once; later
+		// head turns and carrier turns add to it (vehicle tag additive).
+		const auto yaw=[](float d){return mounted_camera_transport::turned(pose_filter::identity,d);};
+		const auto heading=[](const game_view::camera_output& o){return mounted_camera_transport::heading(o.axis);};
+		game_view::camera_rig rig;game_view::camera_request gun{{game_view::camera_owner::script,game_view::head_rotation::free,
+			game_view::head_translation::tracked,game_view::script_rotation::additive,game_view::script_axes::yaw,
+			game_view::rotation_source::tag,game_view::camera_entry::align},7,7};
+		game_view::scripted_rotation_reference tag{7,yaw(-119.f)};
+		game_view::camera_input in{yaw(50.f),yaw(30.f),{},50.f,30.f,0.f,100,1};
+		const auto close=[](float a,float b){return std::abs(std::remainder(a-b,360.f))<.01f;};
+		assert(close(heading(rig.compose(in,gun,&tag)),-119.f));
+		in.head_axis=yaw(50.f);in.head_heading=50.f;in.time=150;
+		assert(close(heading(rig.compose(in,gun,&tag)),-99.f));
+		tag.axis=yaw(-109.f);in.time=200;
+		assert(close(heading(rig.compose(in,gun,&tag)),-89.f));
+		// Same entry: no second snap when the native view swings.
+		in.native_axis=yaw(-30.f);in.native_heading=-30.f;in.time=250;
+		assert(close(heading(rig.compose(in,gun,&tag)),-89.f));
+	}
 	std::cout<<"MOUNTED_CAMERA_TRANSPORT_OK\n";
 }

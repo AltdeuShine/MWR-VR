@@ -9,7 +9,9 @@ namespace vr::gameplay::weapons::ak47
 	// magazine approaches the rear latch toward +X; proximity alone cannot eject.
 	inline constexpr auto manual_magazine = physical_reload::rocking_magazine({.35f, 0, -.93674970f});
 	// Rock-in: the front lug sits ~1.1 in ahead of the magazine top centre.
-	inline constexpr physical_reload::rock_in rock{.lug_forward = 1.1f};
+	// Players (2026-11-19) still found hooking hard: the hand releases the
+	// magazine onto the lug from 6 cm (was 3.5) and 25 deg sideways lean (was 15).
+	inline constexpr physical_reload::rock_in rock{.lug_forward = 1.1f, .hook_radius = .06f, .lateral_degrees = 25};
 	// j_bolt2 travels 9.35 cm on pullout_first. User (headset, 2026-10-30): the
 	// handle should retreat to the rear of the receiver cover cut-out, ~12.5 cm
 	// on a real AKM. It reciprocates on firing and always returns forward after

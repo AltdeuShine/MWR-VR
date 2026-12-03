@@ -9,6 +9,7 @@
 #include "../engine_scene_resolution.hpp"
 #include "../head_pose_bridge.hpp"
 #include "../vr_runtime.hpp"
+#include "../openxr_vulkan.hpp"
 
 #include <algorithm>
 #include <iomanip>
@@ -231,6 +232,9 @@ namespace vr::diagnostics::detail
 		output << " adapter_preflight=" << runtime_status.adapter_preflight_successes << '/';
 		output << runtime_status.adapter_preflight_attempts;
 		output << " failures=" << runtime_status.adapter_preflight_failures << '\n';
+#if H2V_OPENXR_HEADERS_AVAILABLE
+			output << "  dxvk_timing: " << openxr::vulkan::timing_report() << '\n';
+#endif
 		output << "  direct_submission: pairs_acquired=" << runtime_status.direct_pairs_acquired;
 		output << " pairs_retired=" << runtime_status.direct_pairs_retired;
 		output << " pairs_deferred=" << runtime_status.direct_pairs_deferred;

@@ -22,7 +22,7 @@ namespace vr::gameplay::weapons::optics
 		if (!lens.active || !spatial_panel::finite(center) || !spatial_panel::finite(eye) ||
 			!std::isfinite(units) || units<=0 || units>10000 || !std::isfinite(lens.radius) ||
 			lens.radius<.001f*units || lens.radius>.1f*units ||
-			!std::isfinite(lens.magnification) || lens.magnification<1 || lens.magnification>12 ||
+			!std::isfinite(lens.magnification) || lens.magnification<1 || lens.magnification>25 || // MWR: Barrett zooms to 20x.
 			!std::isfinite(lens.pupil_radius) || lens.pupil_radius<=0 || lens.pupil_radius>1) return {};
 		for (const auto& axis:lens.axis)
 			if (!spatial_panel::finite(axis) || std::abs(hands::dot(axis,axis)-1)>.002f) return {};

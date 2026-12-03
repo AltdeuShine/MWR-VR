@@ -11,9 +11,10 @@ namespace vr::engine_stereo_tessellation
 {
 	namespace
 	{
-		constexpr std::uintptr_t fill_call = 0x14029E006, fill_function = 0x14029E9D0;
-		constexpr std::uintptr_t map_call = 0x14029EA02, map_function = 0x14029F930;
-		constexpr std::uintptr_t unmap_tail = 0x14029EC68, unmap_function = 0x1402A0D30;
+		// MWR (h1_sp64_ship.exe): bspTessFactorsGlobalConstantBuffer (0x1600 bytes, 35 views).
+		constexpr std::uintptr_t fill_call = 0x140079AE6, fill_function = 0x14007A4A0;
+		constexpr std::uintptr_t map_call = 0x14007A4D2, map_function = 0x14007B3E0;
+		constexpr std::uintptr_t unmap_tail = 0x14007A738, unmap_function = 0x14007C7E0;
 		struct upload
 		{
 			shared_view view;
@@ -80,9 +81,9 @@ namespace vr::engine_stereo_tessellation
 					installed, prepared.load(), applied.load(), rejected.load());
 			});
 			constexpr std::uint8_t mask[]{255,255,255,255,255};
-			constexpr std::uint8_t fill[]{0xe8,0xc5,0x09,0x00,0x00};
-			constexpr std::uint8_t map[]{0xe8,0x29,0x0f,0x00,0x00};
-			constexpr std::uint8_t unmap[]{0xe9,0xc3,0x20,0x00,0x00};
+			constexpr std::uint8_t fill[]{0xe8,0xb5,0x09,0x00,0x00};
+			constexpr std::uint8_t map[]{0xe8,0x09,0x0f,0x00,0x00};
+			constexpr std::uint8_t unmap[]{0xe9,0xa3,0x20,0x00,0x00};
 			if (!utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(fill_call), {fill,mask,sizeof(fill)}) ||
 				!utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(map_call), {map,mask,sizeof(map)}) ||
 				!utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(unmap_tail), {unmap,mask,sizeof(unmap)}))

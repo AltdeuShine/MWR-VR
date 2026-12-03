@@ -3,6 +3,7 @@
 #include "controller_input.hpp"
 #include "hud_controller.hpp"
 #include "controller_haptics.hpp"
+#include "component/console.hpp"
 #include <filesystem>
 #include <gsl/gsl>
 
@@ -256,8 +257,28 @@ namespace vr::steamvr_input
 				(!system_ || !pose_adapter_.normalize(*system_, *input_, VRRenderModels(), handle,
 					value.activeOrigin, hand, aim, frame.sampled_at, output)))
 			{
-				output.valid = false;
-				condition = {input_reason::pose_reference_unavailable, 0, handle};
+				using pose_adapter_detail::failure;
+				const auto why = system_ ? pose_adapter_.failure(hand, aim) : failure::none;
+				auto& reported = reported_fallback_[hand * 2 + unsigned(aim)];
+				if (why != reported)
+				{
+					reported = why;
+					if (why != failure::none)
+						console::info("[VR input] OpenVR %s %s pose: no standard grip transform (%s); %s\n",
+							hand ? "right" : "left", aim ? "aim" : "grip", pose_adapter_detail::name(why),
+							pose_adapter_detail::fail_closed(why) ? "hand disabled, check the SteamVR binding"
+								: "using the controller's own SteamVR pose");
+				}
+				// Controllers whose driver has no openxr_grip/openxr_aim render-model
+				// components (Pimax Dream Air) would otherwise never get hands. Their
+				// SteamVR pose is used as the standard one; hand angle settings adjust it.
+				if (why != failure::none && !pose_adapter_detail::fail_closed(why))
+					output = (aim ? frame.sdk_aim : frame.sdk_grip)[hand];
+				else
+				{
+					output.valid = false;
+					condition = {input_reason::pose_reference_unavailable, 0, handle};
+				}
 			}
 		};
 		for (unsigned hand = 0; hand < 2; ++hand)
@@ -319,6 +340,7 @@ namespace vr::steamvr_input
 			(void)state.sample(false, false, now);
 		grip_ = aim_ = {};
 		pose_adapter_.reset();
+		reported_fallback_ = {};
 		haptic_ = {};
 		controller_haptics::bindings({});
 		controller_haptics::clear();

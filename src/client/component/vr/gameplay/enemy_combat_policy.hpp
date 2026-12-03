@@ -33,7 +33,12 @@ namespace vr::gameplay::enemy_combat
 		// RETURN. Reuse the native early return after parameter validation.
 		constexpr std::array<std::uint8_t,18> prefix{
 			0x32,0x18,0x8e,0x5b,0x33,0x51,0xdc,0x2c,0x1b,0x2f,0x00,0xb0,0x03,0x00,0xa0,0x01,0x19,0x53};
-		if (code.size() != 126 || !std::equal(prefix.begin(), prefix.end(), code.begin())) return {};
+		// H1 uses the same native branch/opcodes, with its own canonical field
+		// IDs: meleeingplayer=0x5b8b, dogs_dont_instant_kill=0x2cd9.
+		constexpr std::array<std::uint8_t,18> mwr_prefix{
+			0x32,0x18,0x8b,0x5b,0x33,0x51,0xd9,0x2c,0x1b,0x2f,0x00,0xb0,0x03,0x00,0xa0,0x01,0x19,0x53};
+		if (code.size()!=126 || (!std::equal(prefix.begin(),prefix.end(),code.begin()) &&
+			!std::equal(mwr_prefix.begin(),mwr_prefix.end(),code.begin()))) return {};
 		return dog_branch{1,14};
 	}
 }

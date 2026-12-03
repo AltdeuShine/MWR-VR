@@ -4,6 +4,8 @@
 #include "falling_item_presenter.hpp"
 #include "component/vr/gameplay/hands/pose_mirror.hpp"
 #include "physical_reload_geometry.hpp"
+#include "weapon_carry_runtime.hpp"
+#include "weapon_render_owner.hpp"
 #include "weapon_render_pose.hpp"
 #include "viewmodel_visibility.hpp"
 #include <utils/native_memory.hpp>
@@ -55,6 +57,7 @@ namespace vr::gameplay::weapons::launcher
 			frame f;{const std::lock_guard lock(mutex);f=latest[(handle-base)/sizeof(unsigned short)];}
 			const auto v=current(f.view.owner.id());const auto now=controller_input::clock::now();game::XModel* submitted{};
 			if(!alive || !f.visible || f.mesh!=model.load() || !f.mesh || !v.active || v.fault || f.view.reference!=v.reference ||
+				(carry::active() && !same_render_carrier(f.view.owner,carry::held(f.view.owner.id()))) ||
 				f.view.owner.rear_revision!=v.owner.rear_revision || f.held!=valid_hand(v.rocket.actor) || (!f.held && !v.loaded) ||
 				now<f.view.at || now-f.view.at>150ms || !scene_models::native_entry::model(entry,submitted) || submitted!=f.mesh->source)return result::omit;
 			// MWR submits the rocket as a native world model using the same frozen
@@ -67,7 +70,8 @@ namespace vr::gameplay::weapons::launcher
 		{
 			if(!alive || !game::CL_IsCgameInitialized())return;std::array<frame,15> frames;std::array<drop,16> released;{const std::lock_guard lock(mutex);frames=latest;released=drops;}
 			const auto input=controller_input::latest();const auto now=controller_input::clock::now();
-			for(unsigned n=0;n<frames.size();++n){const auto& f=frames[n];if(!f.visible || !f.mesh || f.mesh!=model.load() || !input.focused || f.view.reference!=input.reference_generation || now<f.view.at || now-f.view.at>150ms)continue;
+			for(unsigned n=0;n<frames.size();++n){const auto& f=frames[n];if(!f.visible || !f.mesh || f.mesh!=model.load() || !input.focused || f.view.reference!=input.reference_generation ||
+				(carry::active() && !same_render_carrier(f.view.owner,carry::held(f.view.owner.id()))) || now<f.view.at || now-f.view.at>150ms)continue;
 				const auto pose=compose(f.world,inverse(bind(*f.mesh)));game::GfxScaledPlacement place{};place.scale=pose.scale;
 				std::copy(pose.position.begin(),pose.position.end(),place.base.origin);std::copy(pose.rotation.begin(),pose.rotation.end(),place.base.quat);
 				float color[]{1,1,1,1};scene_models::submit(f.mesh->source,&place,0,&lighting[n],color,color,color,40.f);++rocket_submits;}

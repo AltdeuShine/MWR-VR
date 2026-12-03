@@ -103,6 +103,31 @@ namespace vr::gameplay::weapons::carry
 		}
 		static bool accepts(const instance& v,location p) noexcept
 		{ return !v.policy.abdominal && (p==location::back || ((p==location::left_waist || p==location::right_waist) && v.policy.waist)); }
+		// MWR auto holster (vr_autoHolster): the empty slot a released gun returns
+		// to: where it was drawn from, else the holster-side waist, other waist, back.
+		location empty_home(const instance& v,location preferred,location reserved=location::absent) const noexcept
+		{
+			if (v.policy.abdominal) return location::absent;
+			for (auto p:home_order(preferred))
+				if (ordinary_slot(p) && p!=reserved && accepts(v,p) && !in_slot(p)) return p;
+			return location::absent;
+		}
+		// The holstered gun a newcomer with no empty home replaces (same order).
+		const instance* replaced_by(const instance& v,location reserved=location::absent) const noexcept
+		{
+			if (v.policy.abdominal) return nullptr;
+			for (auto p:home_order(location::absent))
+				if (ordinary_slot(p) && p!=reserved && accepts(v,p))
+					if (const auto* occupant=in_slot(p); occupant && occupant->id!=v.id) return occupant;
+			return nullptr;
+		}
+		// A replaced holstered gun joins the overflow, which the runtime drops at the player's feet.
+		bool evict(identity id) noexcept
+		{
+			auto* v=mutable_find(id);
+			if (!v || !ordinary_slot(v->at)) return false;
+			v->at=location::overflow;v->overflow_order=++overflow_sequence_;++revision_;return true;
+		}
 		// Definition-only native adapter. Explicit instances enter through
 		// reconcile_instances; neither route moves surviving held/holstered guns.
 		bool reconcile(std::span<const owned_weapon> observed) noexcept
@@ -267,6 +292,11 @@ namespace vr::gameplay::weapons::carry
 	private:
 		instance* mutable_find(identity id) noexcept
 		{ for (auto& v:values_) if (v.id==id && v.at!=location::absent) return &v; return nullptr; }
+		static std::array<location,4> home_order(location preferred) noexcept
+		{
+			const bool left=handedness::left_holster.load();
+			return {preferred,left?location::left_waist:location::right_waist,left?location::right_waist:location::left_waist,location::back};
+		}
 		location free_slot(const instance& v) const noexcept
 		// Default loadout placement follows the holster preference; explicit stows keep
 		// the player's chosen slot and reconciliation never moves surviving guns.

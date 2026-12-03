@@ -36,7 +36,7 @@ namespace vr::gameplay::cheats::launcher
             // every clip/chamber and share existing primary/secondary ammo pools.
             // Empty reserve cells may be allocated by the verified native adapter.
             std::array<std::uint32_t,15> inventory{};
-            if(!utils::native_memory::read_bytes(inventory.data(),static_cast<const std::byte*>(player)+0x2f8,sizeof(inventory)))return;
+            if(!utils::native_memory::read_bytes(inventory.data(),static_cast<const std::byte*>(player)+0x2cc,sizeof(inventory)))return; // MWR ps weapons[15] (H2 +0x2f8)
             for(const auto weapon:inventory)
             {
                 const auto ammo=weapons::native_ammunition::observe_carried(player,weapon);

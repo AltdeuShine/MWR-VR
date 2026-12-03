@@ -348,6 +348,14 @@ namespace vr::gameplay::interaction::native
 		query_use_detail.clear();
 		const auto publish_use=gsl::finally([]{if(!query_use_detail.empty()){const std::lock_guard lock(use_detail_mutex);use_detail=query_use_detail;}});
 		const auto proxies=scripted_use::sample(aim);
+		for(const auto& proxy:proxies)
+		{
+			if(query_use_detail.size()>=400)break;
+			const auto c=proxy.volume.valid?proxy.volume.world(proxy.volume.center):vec{};
+			query_use_detail+=std::format("[proxy {}:{} enabled={} visual=({:.0f},{:.0f},{:.0f}) trigger=({:.0f},{:.0f},{:.0f}) hand=({:.0f},{:.0f},{:.0f})] ",
+				proxy.trigger.entity,proxy.visual.entity,int(proxy.enabled),c[0],c[1],c[2],
+				proxy.native_center[0],proxy.native_center[1],proxy.native_center[2],aim.origin[0],aim.origin[1],aim.origin[2]);
+		}
 		breach_count=0;
 		const auto count=list_hook.invoke<int>(&game::g_entities[0],candidates.data(),3999);
 		if (count<0 || count>int(candidates.size())) {reason="native candidate count rejected";return {};}

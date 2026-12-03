@@ -2,7 +2,6 @@
 #include "projection_bounds.hpp"
 
 #include "engine_stereo_view.hpp"
-#include <atomic>
 #include "stabilization.hpp"
 #include "placement_compensation.hpp"
 #include "native_aa_sample.hpp"

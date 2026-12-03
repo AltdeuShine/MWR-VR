@@ -22,13 +22,16 @@ namespace vr::auxiliary_scene
 		bool full_thermal{}; // Private optical view only, never the ordinary eye records.
 		float near_distance{}; // 0 inherits the source eye; scripted optics retain native clipping.
 		bool native_center{}; // Scope camera at the published center origin, not either physical eye.
+		std::array<float,3> remote_origin{}; // Optional remote world camera origin (MWR Barrett scope view).
+		bool has_remote_origin{};
 	};
 	using planner = request(*)(const eye_composition::event&) noexcept;
 	inline std::atomic<planner> plan{};
 	inline std::atomic<planner> screen_plan{};
 	inline std::atomic<planner> weapon_display_plan{};
 	inline std::atomic<std::uint64_t(*)() noexcept> weapon_display_epoch{};
-	inline bool center_record(std::array<std::uint8_t,engine_stereo_view::h2_scene_record_size>& record,const std::array<float,3>& center) noexcept
+	inline bool place_origin(std::array<std::uint8_t,engine_stereo_view::h2_scene_record_size>& record,
+		const std::array<float,3>& target,float max_displacement=1000.f) noexcept
 	{
 		using namespace engine_stereo_view;
 		std::array<float,3> eye{},relative{};
@@ -36,14 +39,18 @@ namespace vr::auxiliary_scene
 		std::memcpy(relative.data(),record.data()+h2_relative_eye_offset_offset,sizeof(relative));
 		for(unsigned i=0;i<3;++i)
 		{
-			if(!std::isfinite(center[i]) || !std::isfinite(eye[i]) || !std::isfinite(relative[i]) ||
-				std::abs(center[i])>1e7f || std::abs(center[i]-eye[i])>1000)return false;
-			relative[i]+=center[i]-eye[i];
+			if(!std::isfinite(target[i]) || !std::isfinite(eye[i]) || !std::isfinite(relative[i]) ||
+				std::abs(target[i])>1e7f || std::abs(target[i]-eye[i])>max_displacement)return false;
+			relative[i]+=target[i]-eye[i];
 		}
 		// VP is camera-relative: its rotation/projection needs no translation.
-		// Both source-eye frusta already enclose this center camera and narrow crop.
-		std::memcpy(record.data()+h2_view_origin_offset,center.data(),sizeof(center));
+		std::memcpy(record.data()+h2_view_origin_offset,target.data(),sizeof(target));
 		std::memcpy(record.data()+h2_relative_eye_offset_offset,relative.data(),sizeof(relative));return true;
+	}
+	inline bool center_record(std::array<std::uint8_t,engine_stereo_view::h2_scene_record_size>& record,const std::array<float,3>& center) noexcept
+	{
+		// Both source-eye frusta already enclose this center camera and narrow crop.
+		return place_origin(record,center,1000.f);
 	}
 	inline std::atomic<std::uint64_t(*)() noexcept> screen_scope_epoch{};
 	inline std::atomic<float(*)() noexcept> screen_scope_aspect{};
@@ -142,7 +149,8 @@ namespace vr::auxiliary_scene
 			previous.camera.owner!=camera.owner || previous.camera.generation!=camera.generation ||
 			previous.camera.eye!=camera.eye || previous.camera.reference!=camera.reference ||
 			previous.camera.revision!=camera.revision || previous.camera.full_thermal!=camera.full_thermal ||
-			previous.camera.near_distance!=camera.near_distance || previous.camera.native_center!=camera.native_center;
+			previous.camera.near_distance!=camera.near_distance || previous.camera.native_center!=camera.native_center ||
+			previous.camera.has_remote_origin!=camera.has_remote_origin;
 		if(!reset) for(unsigned i=2;i<4;++i)
 			reset|=camera.window[i]<previous.camera.window[i]*.8f || camera.window[i]>previous.camera.window[i]*1.25f;
 		const auto& vp=reset ? next.vp : previous.vp;

@@ -3,6 +3,7 @@
 #include "swap_chain_hook.hpp"
 
 #include "game/game.hpp"
+#include "component/console.hpp"
 
 #include <utils/hook.hpp>
 #include <utils/hook_validation.hpp>
@@ -18,13 +19,28 @@ namespace d3d11::swap_chain_hook
 		using present_function = HRESULT(__stdcall*)(IDXGISwapChain*, UINT, UINT);
 		using resize_buffers_function = HRESULT(__stdcall*)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT);
 
+		using create_swap_chain_function = HRESULT(__stdcall*)(IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*,
+			IDXGISwapChain**);
+
 		constexpr std::size_t present_vtable_slot = 8;
 		constexpr std::size_t resize_buffers_vtable_slot = 13;
+		constexpr std::size_t create_swap_chain_vtable_slot = 10;
 
 		std::shared_mutex hook_lifecycle_mutex;
 		std::mutex hook_mutex;
 		utils::hook::detour present_hook;
 		utils::hook::detour resize_buffers_hook;
+		// A presentation layer (GitHub #13: NVIDIA NvPresent64.dll on a Quest Link
+		// laptop) can hand the game a wrapper swap chain whose Present never reaches
+		// the DXGI target discovered from the 1x1 probe chain. These detours bind the
+		// game's own swap-chain vtable when it differs.
+		utils::hook::detour game_present_hook;
+		utils::hook::detour game_resize_buffers_hook;
+		utils::hook::detour create_swap_chain_hook;
+		void* game_present_target{};
+		void* game_resize_buffers_target{};
+		void* observed_game_present{};
+		void* observed_game_resize_buffers{};
 		void* present_target{};
 		void* resize_buffers_target{};
 		IDXGISwapChain* active_swap_chain{};
@@ -43,6 +59,7 @@ namespace d3d11::swap_chain_hook
 		thread_local unsigned int hook_lifecycle_depth{};
 		thread_local bool inside_present{};
 		thread_local bool inside_resize_buffers{};
+		thread_local bool inside_probe{};
 
 		class scoped_hook_lifecycle_read
 		{
@@ -275,13 +292,14 @@ namespace d3d11::swap_chain_hook
 
 		void run_pending_install() noexcept;
 
-		HRESULT __stdcall present_stub(IDXGISwapChain* swap_chain, const UINT sync_interval, const UINT flags)
+		HRESULT present_common(utils::hook::detour& hook, IDXGISwapChain* swap_chain, const UINT sync_interval,
+			const UINT flags)
 		{
 			scoped_callback_activity callback_activity;
 			std::optional<scoped_hook_lifecycle_read> lifecycle_lock;
 			lifecycle_lock.emplace();
 			std::unique_lock callback_lock(callback_mutex);
-			const auto trampoline = reinterpret_cast<present_function>(present_hook.get_original());
+			const auto trampoline = reinterpret_cast<present_function>(hook.get_original());
 			if (trampoline == nullptr)
 			{
 				return E_FAIL;
@@ -362,14 +380,24 @@ namespace d3d11::swap_chain_hook
 			return result;
 		}
 
-		HRESULT __stdcall resize_buffers_stub(IDXGISwapChain* swap_chain, const UINT buffer_count,
+		HRESULT __stdcall present_stub(IDXGISwapChain* swap_chain, const UINT sync_interval, const UINT flags)
+		{
+			return present_common(present_hook, swap_chain, sync_interval, flags);
+		}
+
+		HRESULT __stdcall game_present_stub(IDXGISwapChain* swap_chain, const UINT sync_interval, const UINT flags)
+		{
+			return present_common(game_present_hook, swap_chain, sync_interval, flags);
+		}
+
+		HRESULT resize_buffers_common(utils::hook::detour& hook, IDXGISwapChain* swap_chain, const UINT buffer_count,
 			const UINT width, const UINT height, const DXGI_FORMAT new_format, const UINT swap_chain_flags)
 		{
 			scoped_callback_activity callback_activity;
 			std::optional<scoped_hook_lifecycle_read> lifecycle_lock;
 			lifecycle_lock.emplace();
 			std::unique_lock callback_lock(callback_mutex);
-			const auto trampoline = reinterpret_cast<resize_buffers_function>(resize_buffers_hook.get_original());
+			const auto trampoline = reinterpret_cast<resize_buffers_function>(hook.get_original());
 			if (trampoline == nullptr)
 			{
 				return E_FAIL;
@@ -435,6 +463,94 @@ namespace d3d11::swap_chain_hook
 			return result;
 		}
 
+		HRESULT __stdcall resize_buffers_stub(IDXGISwapChain* swap_chain, const UINT buffer_count,
+			const UINT width, const UINT height, const DXGI_FORMAT new_format, const UINT swap_chain_flags)
+		{
+			return resize_buffers_common(resize_buffers_hook, swap_chain, buffer_count, width, height, new_format,
+				swap_chain_flags);
+		}
+
+		HRESULT __stdcall game_resize_buffers_stub(IDXGISwapChain* swap_chain, const UINT buffer_count,
+			const UINT width, const UINT height, const DXGI_FORMAT new_format, const UINT swap_chain_flags)
+		{
+			return resize_buffers_common(game_resize_buffers_hook, swap_chain, buffer_count, width, height,
+				new_format, swap_chain_flags);
+		}
+
+		// Requires hook_mutex. Waits for install() to fix the probe targets so a
+		// same-target chain never gets a second detour on the same address. The
+		// vtable keeps the undetoured address, so a plain compare is enough.
+		void bind_game_targets_locked()
+		{
+			if (present_target != nullptr && observed_game_present != nullptr &&
+				observed_game_present != present_target && game_present_hook.get_original() == nullptr)
+			{
+				game_present_target = observed_game_present;
+				game_present_hook.create(observed_game_present, game_present_stub);
+				console::info("[VR] game swap chain uses a wrapped Present (%p); bound a second Present hook\n",
+					observed_game_present);
+			}
+			if (resize_buffers_target != nullptr && observed_game_resize_buffers != nullptr &&
+				observed_game_resize_buffers != resize_buffers_target &&
+				game_resize_buffers_hook.get_original() == nullptr)
+			{
+				game_resize_buffers_target = observed_game_resize_buffers;
+				game_resize_buffers_hook.create(observed_game_resize_buffers, game_resize_buffers_stub);
+			}
+		}
+
+		// Bind the game's real swap-chain vtable when it is not the DXGI target the
+		// probe chain found. Same-target chains keep the single existing detour.
+		void observe_game_swap_chain(IDXGISwapChain* const swap_chain) noexcept
+		{
+			if (swap_chain == nullptr)
+			{
+				return;
+			}
+
+			try
+			{
+				auto* const vtable = *reinterpret_cast<void***>(swap_chain);
+				auto* const present = vtable[present_vtable_slot];
+				auto* const resize = vtable[resize_buffers_vtable_slot];
+				if (!utils::hook_validation::validate_executable_target(present) ||
+					!utils::hook_validation::validate_executable_target(resize))
+				{
+					return;
+				}
+
+				const std::unique_lock lifecycle_lock(hook_lifecycle_mutex);
+				const std::lock_guard lock(hook_mutex);
+				observed_game_present = present;
+				observed_game_resize_buffers = resize;
+				bind_game_targets_locked();
+			}
+			catch (const std::exception& error)
+			{
+				console::error("[VR] game swap-chain hook failed: %s\n", error.what());
+			}
+			catch (...)
+			{
+			}
+		}
+
+		HRESULT __stdcall create_swap_chain_stub(IDXGIFactory* const factory, IUnknown* const device,
+			DXGI_SWAP_CHAIN_DESC* const description, IDXGISwapChain** const swap_chain)
+		{
+			const auto original = reinterpret_cast<create_swap_chain_function>(create_swap_chain_hook.get_original());
+			if (original == nullptr)
+			{
+				return E_FAIL;
+			}
+			const auto result = original(factory, device, description, swap_chain);
+			if (SUCCEEDED(result) && !inside_probe && swap_chain != nullptr && description != nullptr &&
+				(description->BufferUsage & DXGI_USAGE_RENDER_TARGET_OUTPUT) != 0)
+			{
+				observe_game_swap_chain(*swap_chain);
+			}
+			return result;
+		}
+
 		bool discover_targets(const device_snapshot& graphics, void*& discovered_present,
 			void*& discovered_resize_buffers)
 		{
@@ -467,7 +583,9 @@ namespace d3d11::swap_chain_hook
 			description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
 
 			Microsoft::WRL::ComPtr<IDXGISwapChain> dummy_swap_chain;
+			inside_probe = true;
 			const auto result = factory->CreateSwapChain(graphics.device.Get(), &description, &dummy_swap_chain);
+			inside_probe = false;
 			if (FAILED(result))
 			{
 				DestroyWindow(dummy_window);
@@ -511,6 +629,42 @@ namespace d3d11::swap_chain_hook
 				detail::set_graphics_hook_status(false, false, false,
 					"Unknown exception while processing a deferred DXGI hook install");
 			}
+		}
+	}
+
+	void observe_factory(IUnknown* const factory) noexcept
+	{
+		if (factory == nullptr)
+		{
+			return;
+		}
+
+		try
+		{
+			Microsoft::WRL::ComPtr<IDXGIFactory> dxgi_factory;
+			if (FAILED(factory->QueryInterface(IID_PPV_ARGS(&dxgi_factory))))
+			{
+				return;
+			}
+			auto* const vtable = *reinterpret_cast<void***>(dxgi_factory.Get());
+			auto* const create_swap_chain = vtable[create_swap_chain_vtable_slot];
+			if (!utils::hook_validation::validate_executable_target(create_swap_chain))
+			{
+				return;
+			}
+
+			const std::lock_guard lock(hook_mutex);
+			if (create_swap_chain_hook.get_original() == nullptr)
+			{
+				create_swap_chain_hook.create(create_swap_chain, create_swap_chain_stub);
+			}
+		}
+		catch (const std::exception& error)
+		{
+			console::error("[VR] DXGI CreateSwapChain hook failed: %s\n", error.what());
+		}
+		catch (...)
+		{
 		}
 	}
 
@@ -639,6 +793,15 @@ namespace d3d11::swap_chain_hook
 					resize_buffers_hook.enable();
 				}
 			}
+			bind_game_targets_locked();
+			if (game_present_hook.get_original() != nullptr && !game_present_hook.is_enabled())
+			{
+				game_present_hook.enable();
+			}
+			if (game_resize_buffers_hook.get_original() != nullptr && !game_resize_buffers_hook.is_enabled())
+			{
+				game_resize_buffers_hook.enable();
+			}
 		}
 		catch (const std::exception& error)
 		{
@@ -728,7 +891,11 @@ namespace d3d11::swap_chain_hook
 				{
 					present_hook.disable();
 				}
-				present_disabled = !present_hook.is_enabled();
+				if (game_present_hook.is_enabled())
+				{
+					game_present_hook.disable();
+				}
+				present_disabled = !present_hook.is_enabled() && !game_present_hook.is_enabled();
 			}
 			catch (const std::exception& error)
 			{
@@ -740,7 +907,11 @@ namespace d3d11::swap_chain_hook
 				{
 					resize_buffers_hook.disable();
 				}
-				resize_disabled = !resize_buffers_hook.is_enabled();
+				if (game_resize_buffers_hook.is_enabled())
+				{
+					game_resize_buffers_hook.disable();
+				}
+				resize_disabled = !resize_buffers_hook.is_enabled() && !game_resize_buffers_hook.is_enabled();
 			}
 			catch (const std::exception& error)
 			{

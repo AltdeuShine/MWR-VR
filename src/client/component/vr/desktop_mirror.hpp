@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+namespace d3d11 {struct present_event;}
 
 namespace vr::desktop_mirror
 {
@@ -17,6 +18,7 @@ namespace vr::desktop_mirror
 	// Called only inside the existing GUI owner callback. No independent render
 	// loop, scene camera, shared texture, GPU wait, or OpenVR call is introduced.
 	void draw(float horizontal_fov);
+	void draw_present(const d3d11::present_event&,float horizontal_fov);
 	report get_report() noexcept;
 	const char* to_string(state value) noexcept;
 }

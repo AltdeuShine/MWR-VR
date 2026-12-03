@@ -7,6 +7,7 @@
 #include "native_render_session.hpp"
 #include "engine_backend_probe.hpp"
 #include "component/console.hpp"
+#include "component/d3d11.hpp"
 #include "game/game.hpp"
 #include <d3dcompiler.h>
 #include <atomic>
@@ -218,6 +219,98 @@ namespace vr::desktop_mirror
 		last_result.store(S_OK, std::memory_order_relaxed);
 		last_state.store(state::drawing, std::memory_order_relaxed);
 		mirror_ready=true;
+	}
+
+	void draw_present(const d3d11::present_event& event,const float horizontal_fov)
+	{
+		float display_width{},display_height{};
+		const auto publish=gsl::finally([&]{recording_frame::publish_viewport(display_width,display_height,horizontal_fov);});
+		// MWR has no H2 ImGui owner. Record a single eye-copy draw at the real
+		// swapchain boundary and restore every immediate-context state afterwards.
+		if(!event.swap_chain || !event.graphics || !game::CL_IsCgameInitialized() || *game::keyCatchers)
+		{last_state=state::ui;return;}
+		const auto* paused=game::Dvar_FindVar("cl_paused");
+		if(paused && paused->current.integer){last_state=state::ui;return;}
+		const auto eye=native_render_session::active().right_eye_for_desktop();
+		if(!eye.texture){last_state=state::waiting_eye;return;}
+		Microsoft::WRL::ComPtr<ID3D11Texture2D> back;
+		if(FAILED(event.swap_chain->GetBuffer(0,IID_PPV_ARGS(&back))))return;
+		D3D11_TEXTURE2D_DESC desc{};back->GetDesc(&desc);
+		if(desc.Format!=DXGI_FORMAT_R8G8B8A8_UNORM && desc.Format!=DXGI_FORMAT_B8G8R8A8_UNORM)
+		{last_state=state::wrong_target;return;}
+		const auto crop=eye.recording_crop?eye.recording_crop:project(eye.projection,eye.width,eye.height,
+			float(desc.Width),float(desc.Height),horizontal_fov);
+		requested_fov=horizontal_fov;effective_fov=crop.horizontal_fov;fov_limited=crop.limited;
+		if(!crop){last_state=state::invalid_view;return;}
+		const float amount=stabilization::settings().desktop.amount();smoothing_strength=amount;
+		stabilized_view stabilized;
+		const std::array<float,3> viewport{float(desc.Width),float(desc.Height),horizontal_fov};
+		if(camera_generation!=eye.generation || camera_viewport!=viewport)
+		{camera_filter.reset();camera_generation=eye.generation;camera_viewport=viewport;}
+		if(amount>0)
+		{
+			if(!eye.camera.valid){camera_filter.reset();last_state=state::invalid_view;return;}
+			const auto filtered=camera_filter.update({{},pose_filter::transpose(eye.camera.axes)},eye.pair_id,
+				eye.camera.epoch,eye.camera.at,amount,pose_filter::desktop);
+			stabilized=stabilize(eye.projection,crop,eye.width,eye.height,eye.camera.axes,
+				pose_filter::transpose(filtered.orientation),eye.recording_crop);
+			if(!stabilized.valid){last_state=state::invalid_view;return;}
+			correction_fraction=stabilized.correction_fraction;
+		}
+		else {camera_filter.reset();correction_fraction=1;}
+		auto* view=prepare(eye);
+		if(!view || !prepare_stabilization(view,stabilized)){last_state=state::failed;last_result=resources.error;return;}
+		struct native_resources
+		{
+			std::uint64_t generation{};
+			Microsoft::WRL::ComPtr<ID3D11DeviceContext> deferred;
+			Microsoft::WRL::ComPtr<ID3D11VertexShader> vertex;
+			Microsoft::WRL::ComPtr<ID3D11Buffer> crop;
+			Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
+		};
+		thread_local native_resources native;
+		auto* device=event.graphics.device.Get();
+		if(native.generation!=eye.generation){native={};native.generation=eye.generation;}
+		if(!native.vertex)
+		{
+			constexpr char vertex[]=R"(
+cbuffer Crop : register(b0) {float4 crop;};
+struct output_vertex {float4 position:SV_POSITION;float4 color:COLOR0;float2 uv:TEXCOORD0;};
+output_vertex main(uint id:SV_VertexID) {
+ float2 p=float2((id<<1)&2,id&2);output_vertex o;
+ o.position=float4(p*float2(2,-2)+float2(-1,1),0,1);o.color=1;
+ o.uv=lerp(crop.xy,crop.zw,p);return o;
+})";
+			Microsoft::WRL::ComPtr<ID3DBlob> code;
+			HRESULT hr=D3DCompile(vertex,sizeof(vertex)-1,"mwr-desktop-mirror",nullptr,nullptr,"main","vs_4_0",0,0,&code,nullptr);
+			if(SUCCEEDED(hr))hr=device->CreateDeferredContext(0,&native.deferred);
+			if(SUCCEEDED(hr))hr=device->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&native.vertex);
+			D3D11_BUFFER_DESC buffer{};buffer.ByteWidth=16;buffer.Usage=D3D11_USAGE_DEFAULT;buffer.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+			if(SUCCEEDED(hr))hr=device->CreateBuffer(&buffer,nullptr,&native.crop);
+			D3D11_SAMPLER_DESC sampler{};sampler.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+			sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;sampler.MaxLOD=D3D11_FLOAT32_MAX;
+			if(SUCCEEDED(hr))hr=device->CreateSamplerState(&sampler,&native.sampler);
+			if(FAILED(hr)){native={};last_state=state::failed;last_result=hr;return;}
+		}
+		Microsoft::WRL::ComPtr<ID3D11RenderTargetView> target;
+		HRESULT hr=device->CreateRenderTargetView(back.Get(),nullptr,&target);
+		if(FAILED(hr)){last_state=state::failed;last_result=hr;return;}
+		auto* dc=native.deferred.Get();dc->ClearState();
+		const std::array<float,4> uv=stabilized.valid?std::array<float,4>{0,0,1,1}:std::array<float,4>{crop.u0,crop.v0,crop.u1,crop.v1};
+		dc->UpdateSubresource(native.crop.Get(),0,nullptr,uv.data(),0,0);
+		auto* cb=native.crop.Get();dc->VSSetConstantBuffers(0,1,&cb);
+		dc->VSSetShader(native.vertex.Get(),nullptr,0);
+		dc->PSSetShader(resources.stabilized?resources.stabilized_shader.Get():resources.shader.Get(),nullptr,0);
+		if(resources.stabilized){cb=resources.constants.Get();dc->PSSetConstantBuffers(0,1,&cb);}
+		auto* sampler=native.sampler.Get();dc->PSSetSamplers(0,1,&sampler);dc->PSSetShaderResources(0,1,&view);
+		auto* rtv=target.Get();dc->OMSetRenderTargets(1,&rtv,nullptr);
+		D3D11_VIEWPORT vp{0,0,float(desc.Width),float(desc.Height),0,1};dc->RSSetViewports(1,&vp);
+		dc->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);dc->Draw(3,0);
+		Microsoft::WRL::ComPtr<ID3D11CommandList> commands;hr=dc->FinishCommandList(FALSE,&commands);
+		if(FAILED(hr)){last_state=state::failed;last_result=hr;return;}
+		event.graphics.context->ExecuteCommandList(commands.Get(),TRUE);
+		display_width=float(desc.Width);display_height=float(desc.Height);
+		last_pair=eye.pair_id;++draws;last_result=S_OK;last_state=state::drawing;
 	}
 
 	report get_report() noexcept

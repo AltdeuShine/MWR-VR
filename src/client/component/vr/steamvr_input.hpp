@@ -29,6 +29,8 @@ namespace vr::steamvr_input
 	  private:
 		controller_pose_pipeline::mode pose_pipeline_{controller_pose_pipeline::selected()};
 		pose_adapter pose_adapter_;
+		// Last reported standard-transform failure per hand/pose (console, once per change).
+		std::array<pose_adapter_detail::failure, 4> reported_fallback_{};
 		IVRInput* input_{};
 		IVRSystem* system_{}; // Borrowed from the same runtime owner.
 		struct action_setup

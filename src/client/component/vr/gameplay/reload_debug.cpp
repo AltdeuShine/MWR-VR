@@ -1,4 +1,5 @@
 #include <std_include.hpp>
+#include "render_origin_rebase.hpp"
 #include "reload_well_geometry.hpp"
 #include "hk_slap_geometry.hpp"
 #include "bolt_debug.hpp"
@@ -68,7 +69,8 @@ namespace vr::gameplay::weapons::physical_reload::debug
 		void prepare(channel<Sample, Capacity>& source,
 		             overlay& target,
 		             const eye_composition::event& event,
-		             const weapon_render_pose::snapshot& rendered,
+		             const weapon_render_pose::snapshot* rendered,
+		             hands::vec placement,
 		             Geometry&& geometry) noexcept
 		{
 			if (!source.enabled())
@@ -76,19 +78,21 @@ namespace vr::gameplay::weapons::physical_reload::debug
 			Sample selected;
 			{
 				const std::lock_guard lock(source.mutex);
-				if (!source.history->select(rendered.object,
-				                            rendered.matrices,
-				                            rendered.epoch,
-				                            rendered.muzzle.owner,
-				                            rendered.muzzle.reference_generation,
-				                            clock::now(),
-				                            selected))
+				const bool found = rendered ? source.history->select(rendered->object,
+				                                                     rendered->matrices,
+				                                                     rendered->epoch,
+				                                                     rendered->muzzle.owner,
+				                                                     rendered->muzzle.reference_generation,
+				                                                     clock::now(),
+				                                                     selected)
+				                            : source.history->latest(clock::now(), selected);
+				if (!found)
 				{
 					++source.misses;
 					return;
 				}
 			}
-			const auto world = geometry(selected, event.model_origins.placement);
+			const auto world = geometry(selected, placement);
 			for (unsigned eye = 0; eye < 2; ++eye)
 			{
 				if (event.views.eyes[eye].pair_id != event.pair_id || event.views.eyes[eye].output_eye != eye)
@@ -157,7 +161,11 @@ namespace vr::gameplay::weapons::physical_reload::debug
 				if (!well.enabled() && !slap.enabled() && !bolt.enabled() && !cover.enabled())
 					return;
 				weapon_render_pose::snapshot rendered;
-				if (!event.model_origins.valid || !weapon_render_pose::for_scene(event.views, rendered))
+				// MWR: no render-time skeleton record; match the newest published
+				// sample instead (chambering guide does the same).
+				const bool native_pose = weapon_render_pose::available();
+				if (!event.model_origins.valid ||
+				    (native_pose && !weapon_render_pose::for_scene(event.views, rendered)))
 				{
 					if (well.enabled())
 						++well.misses;
@@ -167,16 +175,22 @@ namespace vr::gameplay::weapons::physical_reload::debug
 						++cover.misses;
 					return;
 				}
+				const auto* source = native_pose ? &rendered : nullptr;
+				// MWR: the arms are rendered shifted by the placement lag; follow them.
+				auto placement = event.model_origins.placement;
+				const auto lag = render_origin_rebase::solve_lag();
+				for (int i = 0; i < 3; ++i) placement[i] += lag[i];
 				prepare(
 				    well,
 				    pair.layers[0],
 				    event,
-				    rendered,
-				    [](const auto& s, hands::vec placement)
-				    { return std::array<spatial_lines::batch, 1>{well_debug::geometry_for(s, placement)}; });
-				prepare(slap, pair.layers[1], event, rendered, hk_slap_debug::geometry_for);
-				prepare(bolt, pair.layers[2], event, rendered, bolt_debug::geometry_for);
-				prepare(cover, pair.layers[3], event, rendered, cover_debug::geometry_for);
+				    source,
+				    placement,
+				    [](const auto& s, hands::vec at)
+				    { return std::array<spatial_lines::batch, 1>{well_debug::geometry_for(s, at)}; });
+				prepare(slap, pair.layers[1], event, source, placement, hk_slap_debug::geometry_for);
+				prepare(bolt, pair.layers[2], event, source, placement, bolt_debug::geometry_for);
+				prepare(cover, pair.layers[3], event, source, placement, cover_debug::geometry_for);
 			}
 			// Freeze both toggles and all geometry at the left-eye boundary.
 			if (pair.id != event.pair_id || pair.device != event.device_generation)

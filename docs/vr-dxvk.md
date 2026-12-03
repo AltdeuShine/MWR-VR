@@ -44,7 +44,17 @@ device the OpenXR backend therefore uses `XR_KHR_vulkan_enable`
   xrBegin/EndFrame hold DXVK's submission-queue lock; release and end frame
   flush DXVK's recorded work first.
 
-The OpenVR backend submits D3D11 textures to SteamVR and refuses a DXVK device.
+The OpenVR backend (`component/vr/openvr_vulkan.cpp`) follows Proton's
+vrclient DXVK path: each eye texture and menu overlay texture goes to SteamVR
+as `TextureType_Vulkan` (`VRVulkanTextureData_t` with DXVK's handles and the
+texture's `VkImage` from `IDXGIVkInteropSurface`). Per call the image is
+transitioned to `TRANSFER_SRC_OPTIMAL`, DXVK's CS thread is flushed, the
+submission queue is locked for the OpenVR call (vrclient records its copy on
+DXVK's queue), then the lock is dropped and the layout restored. The
+compositor runs in `Explicit_ApplicationPerformsPostPresentHandoff` timing
+mode, so `WaitGetPoses` never touches the queue; `SubmitExplicitTimingData`,
+`PostPresentHandoff`, `ClearLastSubmittedFrame` and `VR_Shutdown` hold the
+lock. `IVRSystem::GetOutputDevice(TextureType_Vulkan)` must name DXVK's GPU.
 
 ## Verification
 
@@ -53,3 +63,8 @@ on the app device, Vulkan readback for captures). Killhouse: transport
 `dxvk_vulkan_openxr`, thousands of frames, 0 failures, both eyes correct; D3D11
 path unchanged (`h2_device_openxr`). Real runtimes (Meta, SteamVR, Virtual
 Desktop) and AMD hardware still need a headset check.
+
+OpenVR (SteamVR 2.x null driver, 2026-12-02): killhouse 5019 pairs, 0 submit
+failures, 0 dropped; compositor mirror (`port/ai/vr_mirror_grab.exe`) shows the
+scene and the pause-menu overlay. `WaitGetPoses` average 19.5 ms vs 23.7 ms on
+the D3D11 path under the same null driver. Real headset still needed.

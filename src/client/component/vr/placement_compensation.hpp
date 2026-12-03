@@ -16,7 +16,8 @@ namespace vr::placement_compensation
 			if(!std::isfinite(solve_origin[i]) || !std::isfinite(placement[i]) || !std::isfinite(result[i]))return {};
 			energy+=result[i]*result[i];
 		}
-		const float limit=allow_distant?2048.f:64.f;
+		// Window-shifted sniperescape Barrett sits ~3600 u from turret2's native placement.
+		const float limit=allow_distant?8192.f:64.f;
 		return std::isfinite(energy) && energy<=limit*limit ? result : origin{};
 	}
 }

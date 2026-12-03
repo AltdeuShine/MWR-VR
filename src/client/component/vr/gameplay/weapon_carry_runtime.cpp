@@ -153,6 +153,48 @@ namespace vr::gameplay::weapons::carry
 		const char* reason{"waiting for VR gameplay"};
 		controller_input::clock::time_point overflow_attempt{};
 		std::uint64_t overflow_drops{};
+		// vr_autoHolster (MWR, user request): a gun released away from the holsters
+		// returns to its holster instead of dropping, and a picked-up gun with no
+		// empty holster replaces the holstered one (dropped at the player's feet).
+		game::dvar_t* auto_holster{};
+		bool auto_holster_on() noexcept {return auto_holster && auto_holster->current.enabled;}
+		std::array<std::pair<identity, location>, inventory::capacity> homes{}; // Slot each gun was last drawn from.
+		std::uint64_t auto_stows{}, auto_replacements{};
+		void remember_home(identity id, location p) noexcept
+		{
+			auto* free = static_cast<std::pair<identity, location>*>(nullptr);
+			for (auto& h : homes)
+			{
+				if (h.first == id) {h.second = p;return;}
+				if (!free && (!h.first || !owned.find(h.first))) free = &h;
+			}
+			if (free) *free = {id, p};
+		}
+		location home_of(identity id) noexcept
+		{
+			for (const auto& h : homes) if (h.first == id) return h.second;
+			return location::absent;
+		}
+		// The empty home of the gun held in the other hand, kept for it.
+		location reserved_home(hand actor) noexcept
+		{
+			const auto other = actor == hand::left ? hand::right : hand::left;
+			const auto* held = owned.in_hand(other);
+			return held ? owned.empty_home(*held, home_of(held->id)) : location::absent;
+		}
+		// Frees a holster for `v` by evicting the gun it replaces; returns that slot.
+		location replace_holstered(const instance& v, location reserved) noexcept
+		{
+			const auto* victim = owned.replaced_by(v, reserved);
+			if (!victim) return location::absent;
+			const auto slot = victim->at;
+			if (!owned.evict(victim->id)) return location::absent;
+			++auto_replacements;
+			overflow_attempt = {}; // Drop it now.
+			return slot;
+		}
+		// Ordinary support-grip release diagnostics (distance in metres).
+		std::uint64_t support_distance_releases{},support_policy_releases{};float support_release_distance{};
 		interaction_context batch;
 		bool batch_ready{};
 		void clear()
@@ -851,9 +893,9 @@ namespace vr::gameplay::weapons::carry
 					    detail};
 				};
 				const auto last = valid_hand(v->owner.rear) ? v->owner.rear : v->owner.support;
-				const auto target = (valid_hands & (1u << static_cast<unsigned>(last)))
-				                        ? hit(slots, hands[static_cast<int>(last)].position)
-				                        : location::absent;
+				auto target = (valid_hands & (1u << static_cast<unsigned>(last)))
+				                  ? hit(slots, hands[static_cast<int>(last)].position)
+				                  : location::absent;
 				const auto released_hand = [&](hand actor)
 				{ return !valid_hand(actor) || (event.released & (1u << unsigned(actor))); };
 				if (sequences::for_player(native.player).block_carry)
@@ -916,7 +958,19 @@ namespace vr::gameplay::weapons::carry
 				                dropped_pose.gun,
 				                hands::pose_math::compose(dropped_pose.muzzle,
 				                                          hands::pose_math::inverse(model.muzzle)));
-				const bool clear = geometry && native_carry::clearance(id.weapon, world, body.head_position);
+				bool clear = geometry && native_carry::clearance(id.weapon, world, body.head_position);
+				// vr_autoHolster: a full release away from the holsters stows the gun on
+				// the body (no world placement, so no clearance needed).
+				bool auto_stow{};
+				if (auto_holster_on() && target == location::absent && released_hand(v->owner.rear) &&
+				    released_hand(v->owner.support) && !cheats::green_beret())
+				{
+					target = owned.empty_home(*v, home_of(id));
+					if (target == location::absent)
+						target = replace_holstered(*v, location::absent);
+					auto_stow = target != location::absent;
+					if (auto_stow) clear = true;
+				}
 				const std::string clearance_detail =
 				    geometry ? native_carry::status() : "held pose or muzzle geometry unavailable";
 				const auto r = owned.release(
@@ -966,11 +1020,13 @@ namespace vr::gameplay::weapons::carry
 				                                        : native_carry::status())
 				    : r.action == outcome::retained && cheats::green_beret()
 				        ? "Green Beret forbids weapon storage"
+				    : auto_stow && r.action == outcome::stowed ? "auto holster returned the weapon"
 				    : r.action == outcome::support_released ? "support grip released"
 				    : r.action == outcome::promoted || r.action == outcome::carry_only
 				        ? "remaining hand retained weapon"
 				        : native_carry::status();
 				record_release(r.action, detail.c_str());
+				if (auto_stow && r.action == outcome::stowed) ++auto_stows;
 				complete(r, last);
 				if (r.action == outcome::rejected)
 					if (const auto* retained = owned.find(id);
@@ -999,6 +1055,9 @@ namespace vr::gameplay::weapons::carry
 						(retention == support_retention::retained &&
 						 !underbarrel::ordinary_support_allowed(held_pose, wrists[off], v.owner.support, true)))
 					{
+						if (retention == support_retention::released) ++support_distance_releases; else ++support_policy_releases;
+						support_release_distance = hands::length(hands::sub(wrists[off].position,
+							hands::pose_math::compose(held_pose.gun, held_pose.supports[off]).position)) / body.units_per_meter;
 						const auto result = owned.release(
 						    v.id, 1u << off, location::absent, false, [](const instance&) { return false; });
 						ordinary_released = result.action == outcome::support_released || ordinary_released;
@@ -1290,6 +1349,9 @@ namespace vr::gameplay::weapons::carry
 			                               .attachment = attachment});
 			if (claim.consumed)
 				claimed |= 1u << h;
+			if (draw != location::absent)
+				if (const auto* drawn = owned.in_hand(which); drawn && drawn->id == item->id)
+					remember_home(drawn->id, draw);
 			if (claim.pose_changed)
 			{
 				publish();
@@ -1327,6 +1389,14 @@ namespace vr::gameplay::weapons::carry
 			if (after.valid && owned.reconcile_instances({after.owned.data(), after.count}) &&
 			    owned.equip(recovered, which))
 			{
+				// vr_autoHolster: the new gun takes over the holster it will return to.
+				if (auto_holster_on() && !cheats::green_beret())
+				{
+					const auto reserved = reserved_home(which);
+					if (const auto* picked = owned.find(recovered);
+					    picked && owned.empty_home(*picked, location::absent, reserved) == location::absent)
+						(void)replace_holstered(*picked, reserved);
+				}
 				preferred = recovered;
 				complete({outcome::drawn, preferred}, which);
 				return true;
@@ -1745,6 +1815,9 @@ namespace vr::gameplay::weapons::carry
 			                               true,
 			                               game::DVAR_FLAG_SAVED,
 			                               "Grip release, native physical drops, waist/back weapon holsters");
+			auto_holster = dvars::register_bool(settings::auto_holster.name, settings::auto_holster.default_value,
+				game::DVAR_FLAG_SAVED,
+				"Released weapons return to their holster; a picked-up weapon replaces the holstered one");
 			constexpr std::array names{"vr_holsterWaistWidth",
 			                           "vr_holsterWaistDown",
 			                           "vr_holsterBackDistance",
@@ -1776,7 +1849,11 @@ namespace vr::gameplay::weapons::carry
 					        std::ostringstream out;
 					        out << "active=" << active() << " selected=" << projection().weapon
 					            << " transitions=" << transitions << " rejections=" << rejections
-					            << " overflow_drops=" << overflow_drops << " invariant=" << owned.invariant()
+					            << " overflow_drops=" << overflow_drops << " auto_holster=" << auto_holster_on()
+					            << " auto_stows=" << auto_stows << " auto_replacements=" << auto_replacements
+					            << " invariant=" << owned.invariant()
+					            << " support_releases=" << support_distance_releases << '/' << support_policy_releases
+					            << " last_release_m=" << support_release_distance
 					            << " grip_mode=" << (game::Dvar_FindVar(settings::weapon_grip_mode.name)->current.integer == 1 ? "toggle" : "hold")
 					            << " reason=" << reason
 					            << " native=" << native_carry::status() << '\n';

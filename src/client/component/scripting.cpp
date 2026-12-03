@@ -201,7 +201,7 @@ namespace scripting
 
 			if (script_function_table_sort.find(filename) == script_function_table_sort.end())
 			{
-				const auto script = gsc::find_script(game::ASSET_TYPE_SCRIPTFILE, current_scriptfile.data(), false);
+				const auto script = game::DB_FindXAssetHeader(game::ASSET_TYPE_SCRIPTFILE, current_scriptfile.data(), false).scriptfile;
 				if (script)
 				{
 					const auto end = &script->bytecode[script->bytecodeLen];
@@ -211,7 +211,8 @@ namespace scripting
 
 			const auto name = get_token_single(id);
 			auto& itr = script_function_table_sort[filename];
-			itr.insert(itr.end() - 1, {name, pos});
+			if(!itr.empty() && itr.back().first=="__end__")itr.insert(itr.end()-1,{name,pos});
+			else itr.emplace_back(name,pos);
 		}
 
 		void add_function(const std::string& file, unsigned int id, const char* pos)
@@ -375,6 +376,11 @@ namespace scripting
 			// MWR (H1 SP) rebinding, addresses shared with h1-mod's SP build.
 			// Only level lifetime and entity field discovery are installed:
 			// GSC loading/notify relays and the Lua engine stay H2-only.
+			// Observe native H1 script loading to resolve function boundaries. This
+			// does not replace assets or enable the H2 compiler/Lua runtime.
+			scr_set_thread_position_hook.create(0x1403BD890, scr_set_thread_position_stub);
+			process_script_hook.create(0x1403C7200, process_script_stub);
+			sl_get_canonical_string_hook.create(game::SL_GetCanonicalString, sl_get_canonical_string_stub);
 			g_shutdown_game_hook.create(0x1402A5130, g_shutdown_game_stub);
 			client_spawn_hook.create(0x14028ADC0, client_spawn_stub);
 			// H2 0x1406B2940

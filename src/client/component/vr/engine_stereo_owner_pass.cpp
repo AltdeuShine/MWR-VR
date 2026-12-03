@@ -1301,7 +1301,9 @@ namespace vr::engine_stereo_owner_pass
 			};
 			step("crop_record",[&]{return auxiliary_scene::crop_record(request.eye==0?output.records.left:output.records.right,request.window,output.auxiliary_record);});
 			step("near_plane",[&]{return auxiliary_scene::apply_near(output.auxiliary_record,request.near_distance);});
-			step("center_camera",[&]{return !request.native_center||auxiliary_scene::center_record(output.auxiliary_record,output.claim.views.source_origin());});
+			step("center_camera",[&]{return request.has_remote_origin ?
+				auxiliary_scene::place_origin(output.auxiliary_record,request.remote_origin,16384.f) :
+				!request.native_center||auxiliary_scene::center_record(output.auxiliary_record,output.claim.views.source_origin());});
 			step("native_thermal",[&]{return auxiliary_scene::apply_thermal(output.auxiliary_record,request);});
 			step("auxiliary_history",[&]{return auxiliary_scene::prepare_history(output.auxiliary_record,request,output.device_generation,
 				output.records.pair_id,output.auxiliary_history,output.auxiliary_next_history,output.auxiliary_reset);});

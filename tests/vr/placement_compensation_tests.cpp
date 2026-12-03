@@ -33,7 +33,8 @@ int main()
 	assert((delta({64,0,0},{})==origin{64,0,0}));
 	assert((delta({65,0,0},{})==origin{}));
 	assert((delta({280,0,0},{},true)==origin{280,0,0}));
-	assert((delta({2049,0,0},{},true)==origin{}));
+	assert((delta({-1625,3219,51},{},true)==origin{-1625,3219,51}));
+	assert((delta({8193,0,0},{},true)==origin{}));
 	assert((delta({std::numeric_limits<float>::quiet_NaN(),0,0},{})==origin{}));
 	assert((delta({}, {0,std::numeric_limits<float>::infinity(),0})==origin{}));
 #ifdef MWR_NATIVE_PLACEMENT_TEST

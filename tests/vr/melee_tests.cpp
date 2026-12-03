@@ -7,6 +7,7 @@ using vr::hand;
 #include "component/vr/gameplay/npc_collision_policy.hpp"
 #include "component/vr/gameplay/muzzle_clearance.hpp"
 #include "component/vr/gameplay/native_melee_events.hpp"
+#include "component/vr/gameplay/quick_reload.hpp"
 #include "grenade_tests.hpp"
 #include "special_equipment_tests.hpp"
 #include "trainer_tests.hpp"
@@ -23,6 +24,10 @@ int main()
 	using vr::hand;
 	using namespace std::chrono_literals;
 	int failures{};const auto check=[&](bool value,const char* message){if(!value){++failures;std::cerr<<"FAIL "<<message<<'\n';}};
+	for(const auto feed:{"mwr_beretta","mwr_usp","mwr_colt45","mwr_deserteagle"})
+		check(weapons::quick_reload::supported(feed),"MWR pistol feed admits waist quick reload");
+	for(const auto feed:{"mwr_ak47","mwr_m4","mwr_rpd","unknown"})
+		check(!weapons::quick_reload::supported(feed),"quick reload does not admit unsupported rifle feeds");
 	grenade_tests::run(check);
 	special_equipment_tests::run(check);
 	trainer_tests::run(check);

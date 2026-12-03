@@ -99,7 +99,7 @@ namespace dxvk_runtime
 			(value[0] == L'0' || value[0] == L'1'))
 			enabled = value[0] == L'1';
 		if (!enabled || detail::state().create_device) return;
-		// OpenXR's xrWaitFrame paces VR frames. DXVK must not add its own pacing
+		// xrWaitFrame / WaitGetPoses pace VR frames. DXVK must not add its own pacing
 		// on the desktop mirror swap chain: no latency sleep (NV low latency),
 		// no frame-rate limiter and no forced v-sync. Options the user already set
 		// in DXVK_CONFIG come later and win.

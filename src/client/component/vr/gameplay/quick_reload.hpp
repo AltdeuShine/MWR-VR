@@ -9,8 +9,9 @@ namespace vr::gameplay::weapons::quick_reload
 {
 	// Authored feed IDs, independent of recoil and native weapon classes. Gold
 	// Desert Eagle shares de50's feed; suppressed USP has its own descriptor.
-	inline constexpr std::array<std::string_view,11> supported_feeds{
-		"m9","usp","usp_silencer","magnum44","de50","m1911","g18","tmp","miniuzi","pp2000","ranger"};
+	inline constexpr std::array<std::string_view,15> supported_feeds{
+		"m9","usp","usp_silencer","magnum44","de50","m1911","g18","tmp","miniuzi","pp2000","ranger",
+		"mwr_beretta","mwr_usp","mwr_colt45","mwr_deserteagle"};
 	inline bool supported(std::string_view id) noexcept
 	{return std::find(supported_feeds.begin(),supported_feeds.end(),id)!=supported_feeds.end();}
 	inline constexpr std::array<std::string_view,2> start_sound_files{

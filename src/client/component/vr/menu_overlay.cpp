@@ -1,6 +1,9 @@
 #include <std_include.hpp>
 #include "menu_overlay.hpp"
 #include "native_hud_capture.hpp"
+#include "openvr_vulkan.hpp"
+
+#include <optional>
 
 namespace vr::menu_overlay
 {
@@ -183,9 +186,13 @@ namespace vr::menu_overlay
 				if(s.sequence!=texture->sequence||s.lease!=texture)
 				{
 					Texture_t source{texture->texture.Get(),TextureType_DirectX,ColorSpace_Gamma};
+					// DXVK: lend the VkImage instead (openvr_vulkan.hpp).
+					std::optional<openvr_vulkan::texture> vulkan;
+					if(openvr_vulkan::active())vulkan.emplace(texture->texture.Get(),ColorSpace_Gamma);
 					// The SDK replaces the overlay's source. Retain the exact immutable
 					// publication while attached; failed replacement keeps its old lease.
-					if(check(api_->SetOverlayTexture(s.handle,&source))){s.lease=texture;s.sequence=texture->sequence;}
+					if(vulkan&&!*vulkan){s.failed_lease=texture;++errors_;ok=false;}
+					else if(check(api_->SetOverlayTexture(s.handle,vulkan?vulkan->get():&source))){s.lease=texture;s.sequence=texture->sequence;}
 					else {s.failed_lease=texture;ok=false;}
 				}
 				if(ok&&!s.shown){ok=check(api_->ShowOverlay(s.handle));s.shown=ok;}

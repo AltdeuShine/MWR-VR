@@ -925,7 +925,7 @@ namespace vr::gameplay::hands
 			auto owner = model_pose_owner(
 			    independent ? owned_native::owner(object) : weapons::sample_native_equipped(),
 			    empty,
-			    scripted_control::predicted_disarmed() || vehicles::presentation_allowed() || turret_hands::active() || cliffhanger_physical::independent_hands() ||
+			    scripted_control::predicted_disarmed() || vehicles::presentation_allowed() || barrett_gun::epoch() || turret_hands::active() || cliffhanger_physical::independent_hands() ||
 			        sequences::independent_hands(game::CG_GetPredictedPlayerState(0)));
 			probe.owner = owner;
 			bool selection_transition = false;

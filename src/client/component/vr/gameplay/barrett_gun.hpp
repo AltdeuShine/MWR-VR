@@ -28,4 +28,10 @@ namespace vr::gameplay::barrett_gun
 		unsigned visible) noexcept;
 	// Camera, before the HMD pose: the native turret eye places the bipod rest once per mount.
 	void observe_native_eye(const float* origin) noexcept;
+	// Camera, every unmounted frame: the player's own eye in the hotel window.
+	void observe_free_eye(const game::playerState_s*, const float* origin) noexcept;
+	// Camera, mounted, before observe_native_eye: keeps the player's stereo eyes
+	// and VR Barrett at the hotel building window while saving the far native
+	// turret eye for the private scope render pass.
+	void place_view(std::uint64_t epoch, const game::playerState_s*, float* origin) noexcept;
 }

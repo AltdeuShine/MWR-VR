@@ -36,6 +36,9 @@ namespace vr::openxr::vulkan
 	void activate(const binding& value, dispatch_table& dispatch) noexcept;
 	void deactivate() noexcept;
 	[[nodiscard]] IDXGIVkInteropDevice1* active() noexcept;
+	// Render-thread flush/lock stalls and xrEndFrame intervals (vr_status).
+	[[nodiscard]] std::string timing_report();
+	void note_end_frame() noexcept; // Both transports (native/DXVK comparison).
 
 	[[nodiscard]] std::int64_t to_vk_format(std::int64_t dxgi) noexcept;
 	[[nodiscard]] std::int64_t to_dxgi_format(std::int64_t vk) noexcept;

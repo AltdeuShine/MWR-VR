@@ -58,7 +58,7 @@ int main()
 		});
 		const std::array<std::uint32_t, 4> seed{0x40400000, 0x11223344, 0x55667788, 0xaabbccdd};
 		std::array<std::byte, 0x300> ps{};
-		const int weapon_state = 27; std::memcpy(ps.data() + 0x2c0, &weapon_state, sizeof(weapon_state));
+		const int weapon_state = 27; std::memcpy(ps.data() + 0x2a4, &weapon_state, sizeof(weapon_state));
 		expected_ps = ps.data();
 		std::array<void*, 3> exits{};
 		for (unsigned route = 0; route < exits.size(); ++route) exits[route] = jit([&](auto& a) {
@@ -79,13 +79,13 @@ int main()
 			// Execute the native TEST/branch/displaced instructions as the oracle.
 			auto* original = jit([&](auto& a) {
 				const auto blocked = a.new_label(), other = a.new_label();
-				if (point == boundary::sustain_flags) a.test(ecx, r9d);
+				if (point == boundary::sustain_flags) a.test(dword_ptr(rcx, 0x54), eax);
 				if (point == boundary::sustain_buttons) a.test(edi, edx);
 				if (point == boundary::start_buttons) a.test(edi, ecx);
-				if (point == boundary::start_flags) a.test(ecx, edx);
+				if (point == boundary::start_flags) a.test(edx, eax);
 				a.jnz(blocked);
-				if (point == boundary::sustain_buttons) a.mov(ecx, dword_ptr(rbx, 0x2c0));
-				if (point == boundary::start_buttons) a.mov(ecx, 0x8018);
+				if (point == boundary::sustain_buttons) a.mov(ecx, dword_ptr(rbx, 0x2a4));
+				if (point == boundary::start_buttons) a.mov(eax, edx);
 				if (point == boundary::start_flags) { a.bt(edx, 13); a.jnc(other); }
 				const auto jump = [&](void* to) { const auto label = a.new_label(); a.jmp(qword_ptr(label)); a.bind(label); a.embed_uint64(reinterpret_cast<std::uintptr_t>(to)); };
 				jump(exits[0]); a.bind(blocked); jump(exits[1]);
@@ -101,12 +101,18 @@ int main()
 				a.mov(rbx, reinterpret_cast<std::uintptr_t>(ps.data()));
 				a.mov(r11, reinterpret_cast<std::uintptr_t>(seed.data()));
 				for (int i = 0; i < 6; ++i) a.movdqu(xmm(i), xmmword_ptr(r11));
-				a.mov(edi, dword_ptr(rdx, 4)); a.mov(ecx, dword_ptr(rdx));
-				a.mov(edx, point == boundary::sustain_buttons ? ecx : edi);
-				a.mov(r9d, edi); a.mov(rax, 111); a.mov(r8, 222); a.mov(r10, 333); a.mov(r11, 444);
+				// MWR register layout per site (value: R9D, mask: R10D while loading).
+				a.mov(r9d, dword_ptr(rdx, 4)); a.mov(r10d, dword_ptr(rdx));
+				a.mov(dword_ptr(rbx, 0x54), r9d);
+				a.mov(rax, 111); a.mov(rcx, 555); a.mov(rdx, 0x1234567); a.mov(r8, 222); a.mov(edi, 777);
+				if (point == boundary::sustain_flags) { a.mov(rcx, rbx); a.mov(eax, r10d); }
+				if (point == boundary::sustain_buttons) { a.mov(edi, r9d); a.mov(edx, r10d); }
+				if (point == boundary::start_buttons) { a.mov(edi, r9d); a.mov(ecx, r10d); }
+				if (point == boundary::start_flags) { a.mov(edx, r9d); a.mov(eax, r10d); }
+				a.mov(r9, 444); a.mov(r10, 333);
 				// Emulate a native aligned instruction boundary reached through JMP.
-				const auto continuation = a.new_label(); a.lea(rdi, ptr(continuation)); a.push(rdi);
-				a.mov(edi, r9d); a.lea(rsp, ptr(rsp, -8)); a.jmp(qword_ptr(rsp, 0x30));
+				const auto continuation = a.new_label(); a.lea(r11, ptr(continuation)); a.push(r11);
+				a.mov(r11, 666); a.lea(rsp, ptr(rsp, -8)); a.jmp(qword_ptr(rsp, 0x30));
 				a.bind(continuation); a.add(rsp, 0x30); a.pop(rsi); a.pop(rdi); a.pop(rbx); a.ret();
 			});
 			using invoke_type = void(*)(void*, const sample*, result*);
@@ -123,8 +129,8 @@ int main()
 				// The oracle's incoming mask was filtered; the installed hook must
 				// preserve the real register unless native continuation overwrites it.
 				if (point == boundary::sustain_buttons) expected.registers[2] = mask;
-				else if (point != boundary::start_buttons || expected.route == 1) expected.registers[1] = mask;
-				if (point == boundary::sustain_buttons) expected.registers[1] = expected.route == 1 ? mask : weapon_state;
+				else if (point == boundary::start_buttons) expected.registers[1] = mask;
+				else expected.registers[0] = mask;
 				expected.flags &= ~0x10ull; observed.flags &= ~0x10ull; // TEST leaves AF undefined.
 				check(expected == observed, "Native predicates, branch paths and full volatile ABI must match");
 				check(alignment == 8 && arguments_valid, "Win64 callback alignment and arguments");
@@ -133,14 +139,14 @@ int main()
 			VirtualFree(site, 0, MEM_RELEASE); VirtualFree(relay, 0, MEM_RELEASE);
 			runtime.release(harness); runtime.release(original); runtime.release(bridge);
 		}
-		// Full captured H2 slow-walk producer at 14068D1C0; it has no external
-		// references, so replay its actual ADS/stance/weapon/perk branches.
+		// Full captured MWR slow-walk producer at 14049ED00 (H2 14068D1C0); it has no
+		// external references, so replay its actual ADS/stance/weapon/perk branches.
 		constexpr std::uint8_t slow_walk_code[]{
 			0x48,0x8b,0x11,0x83,0x62,0x54,0xbf,0x80,0x7a,0x02,0x05,0x44,0x8b,0x42,0x54,
 			0x73,0x40,0xf7,0x41,0x0c,0x00,0x08,0x00,0x00,0x74,0x37,0x41,0xf6,0xc0,0x01,
 			0x75,0x31,0x41,0xf6,0xc0,0x10,0x74,0x2b,0xf7,0x42,0x58,0x00,0x30,0x00,0x00,
-			0x75,0x22,0x8b,0x82,0xc0,0x02,0x00,0x00,0x83,0xe8,0x09,0x83,0xf8,0x04,0x76,
-			0x14,0xf7,0x82,0x90,0x1f,0x00,0x00,0x00,0x00,0x10,0x00,0x75,0x08,0x41,0x83,
+			0x75,0x22,0x8b,0x82,0xa4,0x02,0x00,0x00,0x83,0xe8,0x09,0x83,0xf8,0x04,0x76,
+			0x14,0xf7,0x82,0xd0,0x1d,0x00,0x00,0x00,0x00,0x10,0x00,0x75,0x08,0x41,0x83,
 			0xc8,0x40,0x44,0x89,0x42,0x54,0xc3};
 		auto* native_slow_walk = jit([&](auto& a) { a.embed(slow_walk_code, sizeof(slow_walk_code)); });
 		// Reproduce the observed C++ policy aftermath: RCX becomes PS rather than
@@ -193,7 +199,7 @@ int main()
 			std::array<std::byte, 0x2000> player{};
 			const auto put = [&](std::size_t at, auto value) { std::memcpy(player.data() + at, &value, sizeof(value)); };
 			put(2, fixture.mode); put(0x54, fixture.flags | 0x40u); put(0x58, fixture.entity_flags);
-			put(0x2c0, fixture.weapon_state); put(0x1f90, fixture.perks); put(0x3cc, 1.f);
+			put(0x2a4, fixture.weapon_state); put(0x1dd0, fixture.perks); put(0x3cc, 1.f);
 			struct { void* ps; int time; std::uint32_t buttons; } pm{player.data(), 1234, fixture.buttons};
 			const auto before = player;
 			result native_out{}; invoke_leaf(native_slow_walk, &pm, &native_out);

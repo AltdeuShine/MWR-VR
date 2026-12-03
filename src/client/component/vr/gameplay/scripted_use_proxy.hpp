@@ -7,9 +7,16 @@
 
 namespace vr::gameplay::interaction::scripted_use
 {
-	struct binding {std::string_view map,trigger,visual,tag;};
-	inline constexpr binding dsm{"estate","dsm_usetrigger","dsm_obj","tag_origin"};
-	inline const binding* for_map(std::string_view map) noexcept{return map==dsm.map?&dsm:nullptr;}
+	// visual: targetname of the model; visual_model: model name of an unnamed
+	// script-spawned model near the trigger. ready_flag gates the binding.
+	struct binding {std::string_view map,trigger,visual,tag,visual_model,ready_flag;float max_offset_m;};
+	inline constexpr binding dsm{"estate","dsm_usetrigger","dsm_obj","tag_origin",{},"dsm_ready_to_use",.75f};
+	// MWR launchfacility_a player_rappel(): trig_rappel floats ~2 m above the
+	// rope_coil_obj spawned at obj_rappel, so a hand reaching for the coil on
+	// the floor never met the trigger (GitHub #12). Select it at the coil.
+	inline constexpr binding rappel_coil{"launchfacility_a","trig_rappel",{},{},"rope_coil_obj","obj_rappel_given",2.5f};
+	inline const binding* for_map(std::string_view map) noexcept
+	{return map==dsm.map?&dsm:map==rappel_coil.map?&rappel_coil:nullptr;}
 	struct snapshot
 	{
 		target_key trigger{},visual{};
@@ -17,15 +24,16 @@ namespace vr::gameplay::interaction::scripted_use
 		vec native_center{};
 		bool enabled{};
 		prompt_kind prompt{};
+		float max_offset_m{.75f};
 	};
 	inline target score(const snapshot& value,const ray& aim) noexcept
 	{
 		if(!value.enabled || !value.trigger || !value.visual || !valid(aim))return {};
 		const auto center=value.volume.world(value.volume.center);
 		const auto distance=hands::length(hands::sub(center,value.native_center));
-		// Native scripts disable the DSM trigger by moving it far below the map.
-		// A visual proxy must never resurrect that inactive trigger.
-		if(!std::isfinite(distance) || distance>.75f*aim.units)return {};
+		// Native scripts disable a trigger by moving it far below the map
+		// (trigger_off: -10000 units). A visual proxy must never resurrect it.
+		if(!std::isfinite(distance) || distance>value.max_offset_m*aim.units)return {};
 		return score_volume(aim,value.trigger,value.volume);
 	}
 	inline target finish(const snapshot& value,target proposal,bool native_admitted,bool visible) noexcept

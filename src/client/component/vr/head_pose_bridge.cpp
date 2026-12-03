@@ -69,6 +69,10 @@ namespace vr::head_pose_bridge
 		std::uint64_t game_view_applications{};
 		std::uint64_t game_view_history_misses{};
 		float game_view_yaw_contribution{};
+		// Consecutive command-history misses and the reference of the last resolved
+		// contribution (see apply_camera: cutscene fallback).
+		unsigned game_view_miss_streak{};
+		std::uint64_t game_view_contribution_reference{}, game_view_history_fallbacks{};
 		std::uint64_t pose_publications{};
 		std::uint64_t camera_applications{};
 		std::uint64_t recenter_count{};
@@ -311,6 +315,21 @@ namespace vr::head_pose_bridge
 			local_orientation = identity_matrix;
 			local_roll_degrees = 0.0f;
 		}
+
+		// When the headset is physically upright (up.z > 0.2), |pitch| > 90 deg
+		// means continuous Euler tracking is on the equivalent 180-deg alternate
+		// sheet (cos(pitch) < 0, cos(roll) < 0). That feeds a 180-deg reversed yaw
+		// into native movement (PM_WalkMove) and clamps native pitch to +-85 deg.
+		// Snap back to the canonical upright Euler branch for the same rotation.
+		void canonicalize_upright(game_view::continuous_angles& angles, const matrix3& orientation) noexcept
+		{
+			if (orientation[2][2] > 0.2f && std::abs(angles.pitch) > 90.0f)
+			{
+				angles.pitch = std::remainder(180.0f - angles.pitch, 360.0f);
+				angles.yaw = std::remainder(angles.yaw + 180.0f, 360.0f);
+				angles.roll = std::remainder(angles.roll + 180.0f, 360.0f);
+			}
+		}
 	}
 
 	void configure_target(const bool matched) noexcept
@@ -376,18 +395,27 @@ namespace vr::head_pose_bridge
 		++pose_publications;
 		const auto absolute_orientation = h2_orientation(pose.orientation);
 		if (!absolute_angles.update(absolute_orientation)) return;
+		canonicalize_upright(absolute_angles, absolute_orientation);
 		current_absolute_pitch_degrees = pitch_degrees(absolute_orientation);
 		current_absolute_roll_degrees = horizon_roll_degrees(absolute_orientation);
 		// Temporary publication loss does not erase the established origin.
 		if (recenter_pending)
 		{
-			// An upright recovery must not inherit the alternate Euler yaw. Keep
-			// recenter translation aligned with horizontal forward (not fused yaw,
+			// An upright recovery must not inherit the alternate Euler yaw/pitch/roll.
+			// Keep recenter translation aligned with horizontal forward (not fused yaw,
 			// which couples simultaneous pitch/roll). Over-pitch retains its branch.
 			auto reference_heading = absolute_angles.yaw;
 			if (absolute_orientation[2][2] > 0 &&
 				std::hypot(absolute_orientation[0][0], absolute_orientation[0][1]) > .01f)
-				reference_heading = std::atan2(absolute_orientation[0][1], absolute_orientation[0][0]) * 57.29577951308232f;
+			{
+				constexpr auto radians_to_degrees = 57.29577951308232f;
+				reference_heading = std::atan2(absolute_orientation[0][1], absolute_orientation[0][0]) * radians_to_degrees;
+				absolute_angles = {
+					std::atan2(absolute_orientation[0][2], std::hypot(absolute_orientation[0][0], absolute_orientation[0][1])) * radians_to_degrees,
+					reference_heading,
+					std::atan2(absolute_orientation[1][2], absolute_orientation[2][2]) * radians_to_degrees,
+				};
+			}
 			const auto radians = reference_heading * 0.017453292519943295f;
 			const auto c = std::cos(radians), s = std::sin(radians);
 			const matrix3 reference_yaw{{{c, 0, s}, {0, 1, 0}, {-s, 0, c}}};
@@ -424,6 +452,7 @@ namespace vr::head_pose_bridge
 		}
 		local_orientation = h2_orientation(multiply(inverse_reference, effective_orientation));
 		(void)local_angles.update(local_orientation);
+		canonicalize_upright(local_angles, local_orientation);
 		(void)local_heading.update(local_orientation);
 		local_roll_degrees = horizon_roll_degrees(local_orientation);
 		update_peak(local_roll_degrees, max_abs_local_roll_degrees);
@@ -471,6 +500,7 @@ namespace vr::head_pose_bridge
 		local_heading = {};
 		game_view_applications = game_view_history_misses = 0;
 		game_view_yaw_contribution = 0;
+		game_view_miss_streak = 0;game_view_contribution_reference = game_view_history_fallbacks = 0;
 		local_position_units = {};
 		local_orientation = identity_matrix;
 		pose_publications = 0;
@@ -651,13 +681,24 @@ namespace vr::head_pose_bridge
 		const auto scripted_epoch=request.policy.owns_rotation()?request.epoch:0;
 		float command_head_yaw{};
 		const bool command_resolved=game_view_state.resolve(command_time, recenter_count, command_head_yaw);
-		if (!command_resolved &&
-			!scripted_epoch && !scripted_camera.owns_camera())
+		if (command_resolved) game_view_miss_streak = 0;
+		else if (!scripted_epoch && !scripted_camera.owns_camera())
 		{
-			camera_applied = false;camera_frame_available = false;
-			++game_view_history_misses;return false;
+			++game_view_history_misses;
+			// MWR: a scene whose predicted command time never matches a sent command
+			// left the native camera without the head pose for its whole length
+			// (user: head turns do not move the view in a cutscene). A single miss
+			// still skips the frame; a lasting one keeps the last resolved head yaw.
+			if (++game_view_miss_streak < 4 || game_view_contribution_reference != recenter_count)
+			{
+				camera_applied = false;camera_frame_available = false;
+				return false;
+			}
+			command_head_yaw = game_view_yaw_contribution;
+			++game_view_history_fallbacks;
 		}
 		game_view_yaw_contribution = command_head_yaw;
+		game_view_contribution_reference = recenter_count;
 		const auto head_axis=request.policy.head==game_view::head_rotation::command_delta ?
 			remote_view_state.correction(request.epoch,recenter_count,command_time,local_orientation):local_orientation;
 		const auto composed=scripted_camera.compose({original_axis,head_axis,head_meters,
@@ -868,6 +909,7 @@ namespace vr::head_pose_bridge
 			game_view_history_misses,
 			game_view_yaw_contribution,
 			roomscale_offset_meters,
+			game_view_history_fallbacks,
 		};
 	}
 }

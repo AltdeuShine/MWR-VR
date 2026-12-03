@@ -1749,6 +1749,10 @@ namespace d3d11
 			const auto* dxvk = dxvk_runtime::active();
 			const auto result = dxvk ? dxvk->create_factory1(riid, pp_factory) : CreateDXGIFactory1(riid, pp_factory);
 			last_dxgi_factory1_result.store(result, std::memory_order_release);
+			if (SUCCEEDED(result) && pp_factory != nullptr)
+			{
+				swap_chain_hook::observe_factory(static_cast<IUnknown*>(*pp_factory));
+			}
 			return result;
 		}
 

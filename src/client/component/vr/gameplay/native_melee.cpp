@@ -53,12 +53,12 @@ namespace vr::gameplay::melee::native
 		// Native melee's contact/blood events use H2 event numbers and are not
 		// rebound on MWR; damage, pain and death stay native.
 		constexpr std::uint8_t trace_entry[]{0x40,0x53,0x55,0x56,0x57,0x48,0x83,0xec,0x78};
-		constexpr std::uint8_t damage_entry[]{0x40,0x53,0x55,0x56,0x57,0x41,0x54,0x41,0x57,0x48,0x81,0xec,0xd8,0x04,0,0};
+		constexpr std::uint8_t damage_body[]{0x80,0xb9,0x49,0x01,0,0,0};
 		constexpr std::uint8_t damage_accessor[]{0x48,0x83,0xec,0x28,0x41,0xb8,0x60,0x06,0,0,0xe8};
 		// The generic notifies component already detours G_Damage. Validate its
 		// untouched body and the native melee caller, then call the public entry
 		// so existing script/Lua damage policy continues to participate.
-		verified=verify(0x1402A2980,trace_entry) && verify(0x140296C30,damage_entry) && verify(0x1404B5A20,damage_accessor);
+		verified=verify(0x1402A2980,trace_entry) && verify(0x140296C52,damage_body) && verify(0x1404B5A20,damage_accessor);
 		return verified;
 	}
 	bool allowed() noexcept

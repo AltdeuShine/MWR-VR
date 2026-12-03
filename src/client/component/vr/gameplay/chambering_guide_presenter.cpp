@@ -5,6 +5,7 @@
 #include "chambering_guide_pulse.hpp"
 #include "physical_reload_runtime.hpp"
 #include "tube_runtime.hpp"
+#include "weapon_carry_runtime.hpp"
 #include "weapon_render_pose.hpp"
 #include "weapon_render_owner.hpp"
 #include "../eye_composition.hpp"
@@ -43,6 +44,8 @@ namespace vr::gameplay::weapons::chambering_guide
 		{
 			const auto now = clock::now();
 			if (!s.instance || now < s.at || now - s.at > 150ms)
+				return false;
+			if (carry::active() && !same_render_carrier(s.owner, carry::held(s.owner.id())))
 				return false;
 			if (s.reload)
 			{

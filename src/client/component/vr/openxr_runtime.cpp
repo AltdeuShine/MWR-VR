@@ -560,6 +560,7 @@ namespace vr::openxr
 			status_.implicit_layer_policy_warning.clear();
 			for (const auto& warning : layer_policy.warnings)
 			{
+				console::warn("[VR] %s\n", warning.c_str());
 				if (!status_.implicit_layer_policy_warning.empty())
 					status_.implicit_layer_policy_warning += "; ";
 				status_.implicit_layer_policy_warning += warning;
@@ -699,6 +700,30 @@ namespace vr::openxr
 			instance_info.enabledExtensionCount = cylinder_supported_ ? 2 : 1;
 			instance_info.enabledExtensionNames = enabled_extensions;
 			result = dispatch_.create_instance(&instance_info, &instance_);
+			// MWR (user report "Failed loading layer information"): a broken
+			// third-party implicit layer fails the whole instance. Retry once with
+			// every disableable implicit layer off; the loader rereads them per call.
+			if (XR_FAILED(result))
+			{
+				const auto fallback = disable_implicit_layers();
+				if (!fallback.disabled_layers.empty())
+				{
+					std::string names;
+					for (const auto& layer : fallback.disabled_layers)
+					{
+						if (!names.empty()) names += ", ";
+						names += layer;
+						if (!status_.disabled_implicit_layers.empty()) status_.disabled_implicit_layers += ", ";
+						status_.disabled_implicit_layers += layer;
+					}
+					status_.implicit_layers_disabled += static_cast<std::uint32_t>(fallback.disabled_layers.size());
+					console::warn("[VR] xrCreateInstance failed (%d); retrying without implicit OpenXR layers: %s\n",
+						static_cast<int>(result), names.c_str());
+					publish_progress_locked("instance", "xrCreateInstance without implicit layers");
+					instance_ = XR_NULL_HANDLE;
+					result = dispatch_.create_instance(&instance_info, &instance_);
+				}
+			}
 			if (!call_ok(result, "xrCreateInstance", runtime_state::runtime_unavailable))
 			{
 				(void)teardown_preserving_error();
@@ -1385,6 +1410,7 @@ namespace vr::openxr
 			                         blend_mode_,
 			                         count,
 			                         layers.data()};
+			vulkan::note_end_frame();
 			const auto result = dispatch_.end_frame(session_, &end);
 			prediction_.sdk_frame_open = false;
 			const bool retired = retire_native_prediction();

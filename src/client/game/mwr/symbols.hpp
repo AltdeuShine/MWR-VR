@@ -82,7 +82,7 @@ namespace game
 	WEAK symbol<const char*(const dvar_t* dvar)> Dvar_DisplayableValue{0x0 /* TODO(mwr) H2 0x140618EA0 */};
 	WEAK symbol<const char*(dvar_t* dvar, void* a2, void* value)> Dvar_ValueToString{0x14041CE00 /* H2 0x14061B8F0 */};
 	WEAK symbol<void(int hash, const char* name, const char* buffer)> Dvar_SetCommand{0x14041BAD0 /* H2 0x14061A5C0 */};
-	WEAK symbol<void(const dvar_t* dvar, const char* string, DvarSetSource source)> Dvar_SetFromStringFromSource{0x0 /* TODO(mwr) H2 0x14061A910 */};
+	WEAK symbol<void(const dvar_t* dvar, const char* string, DvarSetSource source)> Dvar_SetFromStringFromSource{0x14041BE20 /* H2 0x14061A910; H1 by-name setter 0x14041BDD4 calls this */};
 	WEAK symbol<void(const dvar_t* dvar, const char* value)> Dvar_SetString{0x0 /* TODO(mwr) H2 0x14061ABF0 */};
 	WEAK symbol<void(const dvar_t* dvar, DvarSetSource source)> Dvar_Reset{0x14041B5F0 /* H2 0x140619FE0 */};
 

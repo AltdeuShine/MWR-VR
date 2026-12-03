@@ -14,7 +14,8 @@ namespace vr::gameplay::weapons::dragunov
 	};
 	inline constexpr auto manual_magazine = physical_reload::rocking_magazine();
 	// AK-style rock-in; the front lug sits ~1.25 in ahead of the magazine top centre.
-	inline constexpr physical_reload::rock_in rock{.lug_forward = 1.25f};
+	// Same widened hook as the AK (user 2026-11-19): 6 cm, 25 deg sideways lean.
+	inline constexpr physical_reload::rock_in rock{.lug_forward = 1.25f, .hook_radius = .06f, .lateral_degrees = 25};
 	// Match the AK side boundary: the raw wrist must stay outside the right
 	// receiver wall, so assisted hook contact cannot reach through the magazine.
 	inline constexpr part_capture_halfspace handle_capture{{0, 1, 0}, action_grab_high[1]};

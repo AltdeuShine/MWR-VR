@@ -90,9 +90,9 @@ namespace vr::gameplay::enemy_combat
 			constexpr std::array<std::uint8_t,9> actor{0x49,0x83,0xbd,0x20,0x01,0,0,0,0x74};
 			std::array<std::uint8_t,teams.size()> team_mask{}; team_mask.fill(255);
 			std::array<std::uint8_t,actor.size()> actor_mask{}; actor_mask.fill(255);
-			return utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(0x1404bd658),
+			return utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(0x140296fa8),
 				{teams.data(),team_mask.data(),teams.size()}) &&
-				utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(0x1404bd74a),
+				utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(0x14029709a),
 				{actor.data(),actor_mask.data(),actor.size()});
 		}
 	}

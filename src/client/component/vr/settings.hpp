@@ -117,6 +117,8 @@ namespace vr::settings
 	inline constexpr boolean_setting quick_reload{"vr_quickReload", true};
 	// MWR: native reload (B / empty magazine) with the stock animation instead of physical feeds.
 	inline constexpr boolean_setting auto_reload{"vr_autoReload", false};
+	// MWR: released weapons return to their holster; a picked-up one replaces the holstered gun (weapon_carry_runtime.cpp).
+	inline constexpr boolean_setting auto_holster{"vr_autoHolster", false};
 	inline constexpr boolean_setting original_ak_attachment{"vr_originalAKMagazine", false};
 	inline constexpr boolean_setting chambering_guide{"vr_chamberingGuide", true}; // MWR: on by default
 	inline constexpr boolean_setting physical_ladders{"vr_physicalLadders", true};
@@ -138,7 +140,7 @@ namespace vr::settings
 	inline constexpr boolean_setting objective_markers{"vr_objectiveMarkers", true};
 	// MWR: game at half the headset refresh, runtime reprojection fills the rest (half_rate.cpp).
 	inline constexpr boolean_setting half_rate{"vr_halfRate", false};
-	// MWR: Vulkan renderer through DXVK (launcher/dxvk_install.cpp, openxr_vulkan.cpp); AMD driver workaround.
+	// MWR: Vulkan renderer through DXVK (launcher/dxvk_install.cpp, openxr_vulkan.cpp, openvr_vulkan.cpp); AMD driver workaround.
 	inline constexpr boolean_setting dxvk{"vr_dxvk", false};
 	inline constexpr std::array hand_angles_independent{
 		boolean_setting{"vr_standardHandAnglesIndependent", false},
@@ -153,6 +155,7 @@ namespace vr::settings
 		                              hand_angles_initialized[0], hand_angles_initialized[1],
 		                              quick_reload,
 		                              auto_reload,
+		                              auto_holster,
 	                              original_ak_attachment,
 		                              chambering_guide,
 		                              physical_ladders,
@@ -189,6 +192,9 @@ namespace vr::settings
 	// Player height in cm (player_height.hpp); 175 keeps the authored body layout.
 	inline constexpr number_setting player_height{"vr_playerHeight", 175.f, 120.f, 220.f, 1.f};
 	inline constexpr number_setting first_person_scale{"vr_firstPersonScale", 1.f, .2f, 1.f, .01f, .01f};
+	// World size (launcher %): divides vr_worldScale units per metre at startup;
+	// 200% halves the units per tracked metre (upstream/Baseplate reciprocal).
+	inline constexpr number_setting world_size{"vr_worldSize", 1.f, .5f, 2.f, .05f, .01f};
 	inline constexpr number_setting aim_assist_strength{"vr_aimAssistStrength", 0.f, 0.f, 100.f, 1.f};
 	inline constexpr number_setting enemy_melee_damage{"vr_enemyMeleeDamageScale", .5f, .1f, 2.f, .1f};
 	inline constexpr number_setting grenade_throw_speed{
@@ -258,6 +264,7 @@ namespace vr::settings
 	}
 	inline constexpr std::array numbers{turn_speed,
 		first_person_scale,
+		world_size,
 		independent_hand_angles[0][0], independent_hand_angles[0][1], independent_hand_angles[0][2],
 		independent_hand_angles[1][0], independent_hand_angles[1][1], independent_hand_angles[1][2],
 		standard_independent_hand_angles[0][0], standard_independent_hand_angles[0][1], standard_independent_hand_angles[0][2],

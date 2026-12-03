@@ -257,7 +257,44 @@ namespace vr::openxr
 			return value;
 		}
 
-		void process_manifest(const std::filesystem::path& path, implicit_layer_policy_result& result)
+		bool disable_layer(const std::string& name, const std::string& disable_environment,
+			implicit_layer_policy_result& result)
+		{
+			const auto environment_name = widen_ascii(disable_environment);
+			if (read_environment(environment_name.c_str()).has_value()) return false; // Already off.
+			if (!SetEnvironmentVariableW(environment_name.c_str(), L"1")) return false;
+			result.disabled_layers.push_back(name);
+			result.disabled_environment_variables.push_back(disable_environment);
+			return true;
+		}
+
+		// Why the loader could not load this layer's library, or empty. Only a path
+		// with a directory is checked; a bare name goes through the DLL search.
+		std::string layer_library_problem(const std::filesystem::path& manifest, const nlohmann::json& layer)
+		{
+			const auto value = layer.find("library_path");
+			if (value == layer.end() || !value->is_string()) return "has no library_path";
+			const auto wide = widen_utf8(value->get<std::string>());
+			if (!wide.has_value() || wide->empty()) return "has an invalid library_path";
+			auto library = std::filesystem::path(*wide);
+			if (!library.has_parent_path()) return {};
+			if (library.is_relative()) library = manifest.parent_path() / library;
+			std::ifstream file(library, std::ios::binary);
+			if (!file) return "library is missing (" + path_for_diagnostic(library) + ")";
+			IMAGE_DOS_HEADER dos{};
+			if (!file.read(reinterpret_cast<char*>(&dos), sizeof(dos)) || dos.e_magic != IMAGE_DOS_SIGNATURE)
+				return "library is not a DLL";
+			DWORD signature{};
+			IMAGE_FILE_HEADER header{};
+			if (!file.seekg(dos.e_lfanew) || !file.read(reinterpret_cast<char*>(&signature), sizeof(signature)) ||
+				signature != IMAGE_NT_SIGNATURE || !file.read(reinterpret_cast<char*>(&header), sizeof(header)))
+				return "library is not a DLL";
+			if (header.Machine != IMAGE_FILE_MACHINE_AMD64) return "library is not 64-bit";
+			return {};
+		}
+
+		void process_manifest(const std::filesystem::path& path, implicit_layer_policy_result& result,
+			bool disable_all = false)
 		{
 			std::ifstream stream(path, std::ios::binary);
 			if (!stream)
@@ -284,29 +321,42 @@ namespace vr::openxr
 				return;
 			}
 			const auto name = name_value->get<std::string>();
-			if (name != virtual_desktop_oculus_layer)
-			{
-				return;
-			}
-
 			const auto disable_value = layer->find("disable_environment");
 			const auto disable_environment = disable_value != layer->end() && disable_value->is_string()
 				? disable_value->get<std::string>() : std::string{};
+			if (name != virtual_desktop_oculus_layer)
+			{
+				// MWR: the loader fails xrCreateInstance ("Failed loading layer
+				// information") when no implicit layer loads and one cannot: a tool
+				// uninstalled without its registry entry, or a 32-bit library.
+				const auto problem = disable_all ? std::string{"xrCreateInstance retry without implicit layers"}
+					: layer_library_problem(path, *layer);
+				if (problem.empty()) return;
+				if (!valid_environment_name(disable_environment))
+				{
+					result.warnings.push_back("implicit OpenXR layer " + name + " " + problem +
+						" and has no disable_environment");
+					return;
+				}
+				if (disable_layer(name, disable_environment, result))
+					result.warnings.push_back("disabled implicit OpenXR layer " + name + ": " + problem);
+				return;
+			}
 			if (!valid_environment_name(disable_environment))
 			{
 				result.blocking_error = "incompatible OpenXR layer has no valid disable_environment: " + name;
 				return;
 			}
-
-			const auto environment_name = widen_ascii(disable_environment);
-			if (!SetEnvironmentVariableW(environment_name.c_str(), L"1"))
+			if (disable_all) return;
+			if (read_environment(widen_ascii(disable_environment).c_str()).has_value())
 			{
-				result.blocking_error = std::format(
-					"failed to disable incompatible OpenXR layer {} (Win32={})", name, GetLastError());
+				result.disabled_layers.push_back(name);
+				result.disabled_environment_variables.push_back(disable_environment);
 				return;
 			}
-			result.disabled_layers.push_back(name);
-			result.disabled_environment_variables.push_back(disable_environment);
+			if (!disable_layer(name, disable_environment, result))
+				result.blocking_error = std::format(
+					"failed to disable incompatible OpenXR layer {} (Win32={})", name, GetLastError());
 		}
 	}
 
@@ -320,6 +370,16 @@ namespace vr::openxr
 			result.manifest_paths.push_back(path_for_diagnostic(path));
 			process_manifest(path, result);
 		}
+		result.applied = result.blocking_error.empty();
+		return result;
+	}
+
+	implicit_layer_policy_result disable_implicit_layers()
+	{
+		implicit_layer_policy_result result;
+		const auto paths = discover_implicit_layer_manifests(result.warnings);
+		result.manifest_count = paths.size();
+		for (const auto& path : paths) process_manifest(path, result, true);
 		result.applied = result.blocking_error.empty();
 		return result;
 	}

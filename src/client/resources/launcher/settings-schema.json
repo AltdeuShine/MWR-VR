@@ -609,6 +609,15 @@
     "description": "settings.firstPersonSizeHint"
   },
   {
+    "name": "vr_worldSize",
+    "category": "calibration",
+    "group": "settings.worldSize",
+    "label": "settings.worldSize",
+    "type": "number",
+    "unit": "unit.percent",
+    "description": "settings.worldSizeHint"
+  },
+  {
     "name": "vr_adsComfort",
     "category": "gameplay",
     "group": "settings.aiming",
@@ -693,6 +702,14 @@
     "label": "settings.autoReload",
     "type": "toggle",
     "description": "settings.autoReloadHint"
+  },
+  {
+    "name": "vr_autoHolster",
+    "category": "gameplay",
+    "group": "settings.weaponInteraction",
+    "label": "settings.autoHolster",
+    "type": "toggle",
+    "description": "settings.autoHolsterHint"
   },
   {
     "name": "vr_weaponGripMode",

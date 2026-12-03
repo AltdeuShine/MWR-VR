@@ -35,6 +35,11 @@ namespace vr::openxr
 	// direct OpenXR calls.
 	[[nodiscard]] implicit_layer_policy_result apply_native_implicit_layer_policy();
 
+	// MWR: last resort after xrCreateInstance failed: turn off every implicit layer
+	// that offers a disable_environment, so a broken third-party layer cannot
+	// block VR. Returns the layers turned off by this call.
+	[[nodiscard]] implicit_layer_policy_result disable_implicit_layers();
+
 	// Explicit-source overload used by smoke tests and diagnostic tools.
 	[[nodiscard]] implicit_layer_policy_result apply_native_implicit_layer_policy(
 		std::span<const std::filesystem::path> manifest_paths);

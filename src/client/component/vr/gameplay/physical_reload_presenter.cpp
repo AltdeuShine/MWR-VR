@@ -119,7 +119,8 @@ namespace vr::gameplay::weapons::physical_reload
 			const auto* object=reinterpret_cast<const void*>(frame.object);
 			if(!frame.resource_generation || !hands::owned_native::owns(object) ||
 				hands::owned_native::identity(object)!=frame.view.owner.id() ||
-				hands::owned_native::resource_generation(object)!=frame.resource_generation)return false;
+				hands::owned_native::resource_generation(object)!=frame.resource_generation ||
+				!same_render_carrier(frame.view.owner,hands::owned_native::owner(object)))return false;
 			std::uintptr_t matrices{};std::uint32_t epoch{};
 			// Match the same DObj/matrix/epoch used by viewmodel_visibility::find.
 			// Its hidden source groups remain hidden while native reuses this pose.
@@ -192,6 +193,7 @@ namespace vr::gameplay::weapons::physical_reload
 			const auto kind=chamber?attachment_kind::chamber_round:inserted?attachment_kind::inserted_magazine:
 				partitioning?attachment_kind::action_partition:attachment_kind::held_magazine;
 			if(selected.instance!=selected.view.ammo.instance_generation || selected.definition!=selected.view.definition ||
+				(carry::active() && !same_render_carrier(selected.view.owner,carry::held(selected.view.owner.id()))) ||
 				!attachment_state_matches(kind,selected.view,live,selected.at,consumed_at) ||
 				(inserted && !selected.counted_inserted) || (chamber && !selected.live_chamber))return reject(2);
 			if (!read(preparing.record,engine_stereo_view::h2_current_model_placement_origin_offset,origin) || !finite(origin))
@@ -264,6 +266,12 @@ namespace vr::gameplay::weapons::physical_reload
 			if (hand_frame.slot<submitted_view.size()) { const auto lag=render_origin_rebase::solve_lag(); const std::lock_guard lock(mutex); for(int i=0;i<3;++i)submitted_view[hand_frame.slot][i]=hand_frame.inserted_origin[i]-lag[i]; }
 			const auto live = current(hand_frame.view.owner.id());
 			const auto& frozen = hand_frame.view;
+			const auto* object = reinterpret_cast<const void*>(hand_frame.object);
+			const bool held_live = !carry::active() || same_render_carrier(frozen.owner, carry::held(frozen.owner.id()));
+			const bool skeleton_live = !hand_frame.resource_generation ||
+				(hands::owned_native::owns(object) &&
+				 hands::owned_native::identity(object) == frozen.owner.id() &&
+				 hands::owned_native::resource_generation(object) == hand_frame.resource_generation);
 			const auto wall_now = clock::now();
 			const auto lifetime=!weapon_render_pose::available() && retains_native_skeleton(hand_frame) ?
 				attachment_pose_lifetime::retained_native_skeleton:attachment_pose_lifetime::sampled;
@@ -271,7 +279,8 @@ namespace vr::gameplay::weapons::physical_reload
 				const auto index=static_cast<size_t>(kind);++attachment_attempts[index];
 				const auto age=std::chrono::duration_cast<std::chrono::microseconds>(wall_now-hand_frame.at).count();
 				auto peak=attachment_max_age_us.load();while(peak<age && !attachment_max_age_us.compare_exchange_weak(peak,age)){}
-				const bool accepted=hand_frame.instance==frozen.ammo.instance_generation && hand_frame.definition==frozen.definition &&
+				const bool accepted=held_live && skeleton_live &&
+					hand_frame.instance==frozen.ammo.instance_generation && hand_frame.definition==frozen.definition &&
 					attachment_state_matches(kind,frozen,live,hand_frame.at,wall_now,lifetime);
 				if(accepted){++attachment_accepted[index];if(age>150000)++retained_attachment_draws;}
 				else if(age<0 || age>150000)++attachment_stale[index];

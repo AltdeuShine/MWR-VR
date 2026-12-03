@@ -35,5 +35,14 @@ namespace vr::gameplay::weapons::physical_reload::debug
 			}
 			return false;
 		}
+		// MWR has no render-time skeleton record (weapon_render_pose unavailable):
+		// take the newest fresh sample, as the chambering guide does.
+		bool latest(clock::time_point now,Sample& out) const noexcept
+		{
+			if (!cursor) return false;
+			const auto& s=newest();
+			if (!s.definition || !s.instance || now<s.at || now-s.at>std::chrono::milliseconds(150)) return false;
+			out=s; return true;
+		}
 	};
 }

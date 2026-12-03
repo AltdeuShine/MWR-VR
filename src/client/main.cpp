@@ -6,6 +6,7 @@
 #include "loader/loader.hpp"
 #include "loader/component_loader.hpp"
 #include "loader/target_identity.hpp"
+#include "loader/steam_license.hpp"
 #include "game/game.hpp"
 
 #include <utils/string.hpp>
@@ -163,6 +164,9 @@ namespace
 				binary.data()));
 		}
 
+		// Steam release only (no cracked copies); before any byte of the game runs.
+		steam_license::verify(binary, data, game::environment::is_sp() ? 393080 : 393100);
+
 		target_identity::capture_original(binary, data);
 		get_aslr_patched_binary(&binary, &data);
 		target_identity::capture_loaded(binary, data);
@@ -296,6 +300,10 @@ int main()
 			}
 
 			premature_shutdown = false;
+		}
+		catch (const steam_license::rejected&)
+		{
+			return 1;
 		}
 		catch (std::exception& e)
 		{

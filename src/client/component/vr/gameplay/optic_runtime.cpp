@@ -98,6 +98,8 @@ namespace vr::gameplay::weapons::optics
 			std::uint64_t owner{}, generation{};
 			std::uint64_t reference{}, revision{};
 			bool ready{}, independent{}, thermal{};
+			std::array<float, 3> remote_origin{};
+			bool has_remote_origin{};
 		};
 		thread_local pair_view pair;
 		thread_local spatial_panel::renderer renderer;
@@ -150,6 +152,9 @@ namespace vr::gameplay::weapons::optics
 			}
 			const auto& lens = pose.muzzle.optic;
 			pair.thermal = lens.thermal;
+			pair.has_remote_origin = lens.has_remote_origin;
+			if (lens.has_remote_origin)
+				pair.remote_origin = {lens.remote_origin[0], lens.remote_origin[1], lens.remote_origin[2]};
 			if (pair.thermal && (!pair.independent || !native_thermal::ready()))
 			{
 				reason = "thermal optic requires verified native scene rendering";
@@ -282,7 +287,10 @@ namespace vr::gameplay::weapons::optics
 				result.reference = pair.reference;
 				result.revision = pair.revision;
 				result.full_thermal = pair.thermal;
-				result.near_distance = pair.near_distance[selected];
+				result.near_distance = pair.has_remote_origin ? 0.f : pair.near_distance[selected];
+				result.has_remote_origin = pair.has_remote_origin;
+				if (pair.has_remote_origin)
+					result.remote_origin = pair.remote_origin;
 				++render_requests;
 				return result;
 			}

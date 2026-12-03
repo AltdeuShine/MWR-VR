@@ -24,6 +24,7 @@
 #include "engine_stereo_probe.hpp"
 #include "engine_stereo_resource_ops.hpp"
 #include "engine_stereo_renderer.hpp"
+#include "engine_stereo_view.hpp"
 #include "engine_view_probe.hpp"
 #include "head_pose_bridge.hpp"
 #include "native_menu.hpp"
@@ -58,6 +59,7 @@ namespace vr
 		game::dvar_t* vr_head_tracking{};
 		game::dvar_t* vr_world_scale{};
 		game::dvar_t* vr_first_person_scale{};
+		game::dvar_t* vr_world_size{};
 		game::dvar_t* vr_engine_swap_eyes{};
 		game::dvar_t* vr_desktop_fov{};
 
@@ -183,6 +185,8 @@ namespace vr
 			auto& vr_runtime = runtime::get();
 			vr_runtime.capture_present(event);
 			runtime::get().on_present(event);
+			if(vr_enable && vr_enable->current.enabled && vr_desktop_fov)
+				desktop_mirror::draw_present(event,vr_desktop_fov->current.value);
 		}
 
 		void on_present_post(const d3d11::present_event& event, const HRESULT result)
@@ -744,8 +748,13 @@ namespace vr
 			head_pose_bridge::invalidate_pose();
 			if (vr_world_scale != nullptr)
 			{
-				engine_stereo_bridge::set_world_scale(vr_world_scale->current.value);
-				head_pose_bridge::set_world_scale(vr_world_scale->current.value);
+				// Launcher world size: 200% = half the units per tracked metre.
+				float size = vr_world_size ? vr_world_size->current.value : settings::world_size.default_value;
+				if (!std::isfinite(size)) size = settings::world_size.default_value;
+				size = std::clamp(size, settings::world_size.min, settings::world_size.max);
+				const float units_per_meter = vr_world_scale->current.value / size;
+				engine_stereo_bridge::set_world_scale(units_per_meter);
+				head_pose_bridge::set_world_scale(units_per_meter);
 			}
 			if(vr_first_person_scale)
 				first_person_size::requested.store(vr_first_person_scale->current.value,std::memory_order_relaxed);
@@ -835,6 +844,9 @@ namespace vr
 			vr_world_scale = dvars::register_float("vr_worldScale", 39.3700787f,
 				0.01f, 10000.0f, game::DVAR_FLAG_SAVED,
 				"Game units per VR meter for head tracking and stereo; apply with vr_reinit");
+			vr_world_size=dvars::register_float(settings::world_size.name,settings::world_size.default_value,
+				settings::world_size.min,settings::world_size.max,game::DVAR_FLAG_SAVED,
+				"World size (1 = 100%, 2 = 200%); divides vr_worldScale; restart to apply");
 			vr_first_person_scale=dvars::register_float(settings::first_person_scale.name,
 				settings::first_person_scale.default_value,settings::first_person_scale.min,
 				settings::first_person_scale.max,game::DVAR_FLAG_SAVED,"First-person geometry size; restart to apply");
@@ -907,10 +919,26 @@ namespace vr
 					}
 			}, scheduler::pipeline::main, 1s);
 			// MWR: native depth of field (ADS focus blur, scripted DOF) blurs the whole
-			// stereo image in VR. Keep it off while VR runs.
+			// stereo image in VR. Keep it off while VR runs, unless the launcher's
+			// Depth of field option (native r_dof_limit, written 3 when on) is set.
 			scheduler::loop([]
 			{
 				if (!vr_enable || !vr_enable->current.enabled) return;
+				const auto* limit = game::Dvar_FindVar("r_dof_limit");
+				const bool allowed=limit &&
+					((limit->type == game::dvar_type::boolean && limit->current.enabled) ||
+					 ((limit->type == game::dvar_type::integer || limit->type == game::dvar_type::enumeration) &&
+					  limit->current.integer > 0));
+				static bool previously_allowed{};
+				if(allowed)
+				{
+					// Undo our earlier forced-off state when the launcher option is enabled.
+					if(!previously_allowed)
+						for(const auto* name:{"r_dof_enable","r_dof_physical_enable"})
+							if(game::Dvar_FindVar(name))command::execute(std::string(name)+" 1",true);
+					previously_allowed=true;return;
+				}
+				previously_allowed=false;
 				for (const auto* name : {"r_dof_enable", "r_dof_physical_enable"})
 					if (const auto* dvar = game::Dvar_FindVar(name); dvar && dvar->current.enabled)
 						command::execute(std::string(name) + " 0", true);

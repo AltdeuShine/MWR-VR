@@ -66,9 +66,9 @@ namespace vr::gameplay::ads_sprint
 			constexpr std::uint8_t slow_walk_entry[]{0x48,0x8b,0x11,0x83,0x62,0x54,0xbf,0x80,0x7a,0x02,0x05,0x44,0x8b,0x42,0x54};
 			constexpr std::uint8_t slow_walk_write[]{0x41,0x83,0xc8,0x40,0x44,0x89,0x42,0x54,0xc3};
 			std::array<std::uint8_t, sizeof(slow_walk_entry)> slow_mask{}; slow_mask.fill(255);
-			if (!utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(0x14068D1C0),
+			if (!utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(0x14049ED00),
 				{slow_walk_entry, slow_mask.data(), sizeof(slow_walk_entry)}) ||
-				!utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(0x14068D209),
+				!utils::hook_validation::verify_masked_bytes(reinterpret_cast<void*>(0x14049ED49),
 					{slow_walk_write, slow_mask.data(), sizeof(slow_walk_write)}))
 			{
 				console::error("[VR ADS sprint] native slow-walk contract rejected; feature disabled\n");
@@ -101,7 +101,7 @@ namespace vr::gameplay::ads_sprint
 			const auto slow_walk_bridge = utils::hook::assemble([&](auto& a) {
 				native_slot = emit_slow_walk_bridge(a, reinterpret_cast<std::uintptr_t>(finalize_slow_walk));
 			});
-			slow_walk_hook.create_disabled(reinterpret_cast<void*>(0x14068D1C0), slow_walk_bridge);
+			slow_walk_hook.create_disabled(reinterpret_cast<void*>(0x14049ED00), slow_walk_bridge);
 			utils::hook::set(reinterpret_cast<std::uintptr_t>(slow_walk_bridge) + native_slot,
 				reinterpret_cast<std::uintptr_t>(slow_walk_hook.get_original()));
 			slow_walk_hook.enable();

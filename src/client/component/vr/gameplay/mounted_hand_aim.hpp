@@ -51,12 +51,12 @@ namespace vr::gameplay::mounted_hand_aim
 				const auto forward = head.local_orientation[0];
 				const float horizontal = std::hypot(forward[0], forward[1]);
 				if (!(horizontal > .05f) || !(frame.units_per_meter > 0.f)) return false;
-				aim_ = {0.f, std::atan2(forward[1], forward[0]) * degrees};
+				aim_ = {0.f, std::atan2(forward[1], forward[0]) * degrees};neutral_aim_=aim_;
 				for (unsigned i=0;i<3;++i) neutral_[i]=head.local_position_units[i]/frame.units_per_meter;
 				neutral_[0]+=forward[0]/horizontal*handle_forward_meters;
 				neutral_[1]+=forward[1]/horizontal*handle_forward_meters;
 				neutral_[2]-=handle_below_meters;
-				valid_ = true;generation_ = frame.generation;held_ = 0;sent_valid_=false;
+				entry_=absolute_=!valid_;valid_ = true;generation_ = frame.generation;held_ = 0;sent_valid_=false;
 			}
 			unsigned held{};vec center{};
 			for (int h = 0; h < 2; ++h)
@@ -69,22 +69,27 @@ namespace vr::gameplay::mounted_hand_aim
 			}
 			const int count = (held & 1) + ((held >> 1) & 1);
 			if (count) for (auto& x : center) x /= float(count);
+			bool steer = held == held_;
 			if (held != held_)
 			{
-				// Normalize even off-centre hands to the fixed neutral handles.
-				// Tracking changes rebind there on the current aim without a jump.
+				// Entry binds the fixed handles absolutely; tracking changes
+				// rebind to them on the current aim without a jump.
 				held_ = held;
 				if (count)
 				{
 					const auto d = direction(aim_[0], aim_[1]);
 					for (int i = 0; i < 3; ++i)
 					{
-						hand_offset_[i]=neutral_[i]-center[i];
+						// Gun entry with both hands (user): the fixed handles are absolute,
+						// so hands held left on entry aim left at once.
+						hand_offset_[i]=absolute_ && count==2 ? 0.f : neutral_[i]-center[i];
 						pintle_[i]=neutral_[i]+d[i]*pintle_meters;
 					}
+					steer = absolute_ && count==2;
+					absolute_ = false;
 				}
 			}
-			else if (count)
+			if (steer && count)
 			{
 				vec d{};
 				for (int i = 0; i < 3; ++i) d[i] = pintle_[i] - (center[i]+hand_offset_[i]);
@@ -102,8 +107,13 @@ namespace vr::gameplay::mounted_hand_aim
 			aim = aim_;
 			return true;
 		}
+		// Once per gun entry (not recenter): the caller swings the native gun
+		// to its arc centre, which the neutral handles and the seat face.
+		bool take_entry() noexcept {const bool e=entry_;entry_=false;return e;}
 		unsigned held() const noexcept {return held_;}
 		vec neutral_center() const noexcept {return neutral_;}
+		// Aim of the fixed handles (the gun's arc centre on entry).
+		std::array<float, 2> neutral_aim() const noexcept {return neutral_aim_;}
 		vec hand_offset() const noexcept {return hand_offset_;}
 		// Native pitch steps with the aim instead of being set absolutely. The
 		// vehicle clamps its pitch arc through delta_angles; an absolute request
@@ -117,12 +127,12 @@ namespace vr::gameplay::mounted_hand_aim
 			return result;
 		}
 	private:
-		bool sent_valid_{};
+		bool sent_valid_{},entry_{},absolute_{};
 		float sent_pitch_{};
 		bool valid_{};
 		std::uint64_t generation_{},owner_{};
 		unsigned held_{};
 		vec pintle_{},neutral_{},hand_offset_{};
-		std::array<float, 2> aim_{};
+		std::array<float, 2> aim_{},neutral_aim_{};
 	};
 }

@@ -28,19 +28,40 @@ namespace vr::openxr::vulkan
 
 		// DXVK must not submit while the runtime uses the shared VkQueue.
 		// No D3D11 call may run on this thread while the lock is held.
+		// Render-thread stall diagnostics (microseconds).
+		struct stall_counter
+		{
+			std::atomic<std::uint64_t> calls{},total{},peak{};
+			void add(std::uint64_t us) noexcept
+			{
+				++calls;total+=us;
+				for(auto p=peak.load();us>p && !peak.compare_exchange_weak(p,us););
+			}
+		};
+		stall_counter flush_stall,lock_stall,frame_interval;
+		std::atomic<std::uint64_t> late_frames{},last_end{};
+		std::uint64_t now_us() noexcept
+		{
+			return std::uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
+				std::chrono::steady_clock::now().time_since_epoch()).count());
+		}
 		class queue_lock
 		{
 		public:
 			explicit queue_lock(const bool flush) noexcept : interop_(guard.load(std::memory_order_acquire))
 			{
 				if (!interop_) return;
+				const auto start = now_us();
 				if (flush)
 				{
 					// Recorded D3D11 work on the images must reach the queue first.
 					const auto queue = d3d11::acquire_gpu_queue_interop();
 					interop_->FlushRenderingCommands();
+					flush_stall.add(now_us()-start);
 				}
+				const auto locking = now_us();
 				interop_->LockSubmissionQueue();
+				lock_stall.add(now_us()-locking);
 			}
 			~queue_lock() { if (interop_) interop_->ReleaseSubmissionQueue(); }
 			queue_lock(const queue_lock&) = delete;
@@ -193,6 +214,25 @@ namespace vr::openxr::vulkan
 	}
 
 	IDXGIVkInteropDevice1* active() noexcept { return guard.load(std::memory_order_acquire); }
+
+	void note_end_frame() noexcept
+	{
+		const auto now = now_us(), previous = last_end.exchange(now);
+		if (previous && now > previous)
+		{
+			frame_interval.add(now - previous);
+			if (now - previous > 16000) ++late_frames; // Slower than 62.5 Hz.
+		}
+	}
+
+	std::string timing_report()
+	{
+		const auto avg=[](const stall_counter& c){const auto n=c.calls.load();return n?double(c.total.load())/double(n)/1000.:0.;};
+		return std::format("flush_calls={} flush_avg_ms={:.3f} flush_peak_ms={:.3f} lock_avg_ms={:.3f} lock_peak_ms={:.3f} "
+			"frames={} frame_avg_ms={:.3f} frame_peak_ms={:.3f} frames_over_16ms={}",
+			flush_stall.calls.load(),avg(flush_stall),flush_stall.peak.load()/1000.,avg(lock_stall),lock_stall.peak.load()/1000.,
+			frame_interval.calls.load(),avg(frame_interval),frame_interval.peak.load()/1000.,late_frames.load());
+	}
 
 	std::int64_t to_vk_format(const std::int64_t dxgi) noexcept
 	{

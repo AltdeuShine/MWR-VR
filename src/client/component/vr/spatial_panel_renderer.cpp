@@ -522,7 +522,7 @@ float4 recording_ps(Vertex v) : SV_Target {
 		if(source_window[0]<0 || source_window[1]<0 || source_window[2]<.0001f || source_window[3]<.0001f ||
 			source_window[0]+source_window[2]>1 || source_window[1]+source_window[3]>1) return false;
 		for (float x:optic) if (!std::isfinite(x)) return false;
-		if (optic[2]<1 || optic[2]>12 || optic[3]<0 || optic[3]>1) return false;
+		if (optic[2]<1 || optic[2]>25 || optic[3]<0 || optic[3]>1) return false; // MWR: Barrett zooms to 20x (optic_geometry).
 		if(!std::isfinite(pupil_radius) || pupil_radius<=0 || pupil_radius>1)return false;
 		if(!std::isfinite(eye_box_scale) || eye_box_scale<1 || eye_box_scale>2)return false;
 		for (const auto& v:corners) if (v[3]<=.001f) return false;

@@ -6,8 +6,10 @@
 #include "game/game.hpp"
 #include "game/dvars.hpp"
 #include "game/scripting/execution.hpp"
+#ifndef MWR_NATIVE_HOST
 #include "component/gsc/script_extension.hpp"
 #include "component/gsc/script_loading.hpp"
+#endif
 #include "component/notifies.hpp"
 #include "component/scripting.hpp"
 #include "component/scheduler.hpp"
@@ -34,6 +36,19 @@ namespace vr::gameplay::cheats::exo_punch
         bool ready{};
         std::uint64_t serial{},claims{},dispatches{};
         std::string reason="waiting for native death scripts";
+#ifdef MWR_NATIVE_HOST
+        // H1 CHECK_CLEAR_PARAMS; GET_BYTE 1; RETURN. The guard invokes the native
+        // immediate-ragdoll helper, then supplies the same result as the H2 shim.
+        const char completed_death[]="\x32\xa0\x01\x19";
+        std::uint16_t official_ragdoll_token{};
+        bool official_ragdoll()
+        {
+            // Native specialdeath owns the active flag, including checkpoint
+            // restoration and mission eligibility; the menu request is not it.
+            const auto value=scripting::get_object_variable(*game::levelEntityId,official_ragdoll_token);
+            return value.is<int>() && value.as<int>()!=0;
+        }
+#endif
         bool configured() noexcept
         {
             const auto* vr=game::Dvar_FindVar("vr_enable");
@@ -77,14 +92,37 @@ namespace vr::gameplay::cheats::exo_punch
                     truth(actor.get(std::string("forceragdollimmediate")));
                 const death_evidence evidence{game::CG_GetGameTime(0),health,
                     mod.is<std::string>() && mod.as<std::string>()=="MOD_MELEE"?8:0,
+#ifdef MWR_NATIVE_HOST
+                    true,official_ragdoll(),
+#else
                     true,truth(scripting::get_object_variable(*game::levelEntityId,0xae66u)),
+#endif
                     ragdolls && ((ragdolls->type==game::dvar_type::boolean && ragdolls->current.enabled) ||
                         (ragdolls->type==game::dvar_type::integer && ragdolls->current.integer!=0)),
                     player,immediate,native_weapon,native_class};
                 const bool accepted=admits({hit.time,hit.weapon},evidence);
                 // One death dispatch only, even if a later callback re-enters.
                 hit={};
-                if(accepted)++dispatches;
+                if(accepted)
+                {
+#ifdef MWR_NATIVE_HOST
+                    const auto previous=actor.get(std::string("ragdoll_directionscale"));
+                    const auto location=actor.get(std::string("damagelocation"));
+                    const auto restore=gsl::finally([&]{
+                        actor.set(std::string("ragdoll_directionscale"),previous);
+                        actor.set(std::string("damagelocation"),location);
+                    });
+                    if(previous.get_raw().type==game::SCRIPT_NONE)
+                    {
+                        const auto random=scripting::call("randomintrange",{2500,5000});
+                        if(!random.is<int>())return false;
+                        actor.set(std::string("ragdoll_directionscale"),std::clamp(int(damage/100)*random.as<int>(),2500,25000));
+                    }
+                    if(native_weapon=="riotshield")actor.set(std::string("damagelocation"),std::string("torso_upper"));
+                    scripting::call_script_function(actor,"animscripts/death","doimmediateragdolldeath",{});
+#endif
+                    ++dispatches;
+                }
                 return accepted;
             }
             catch(const std::exception&){return false;}
@@ -96,7 +134,19 @@ namespace vr::gameplay::cheats::exo_punch
             {
                 const auto native=scripting::get_function_pos("animscripts/death","specialdeath");
                 (void)scripting::get_function_pos("animscripts/death","doimmediateragdolldeath");
+#ifdef MWR_NATIVE_HOST
+                // H1 specialdeath starts CHECK_CLEAR_PARAMS; EVAL_LEVEL_FIELD
+                // token; JUMP_ON_FALSE_EXPR +9. Read its native active flag
+                // (observed 0xc5ab), rather than retaining H2's 0xae66.
+                const auto* bytes=reinterpret_cast<const std::uint8_t*>(native);
+                if(bytes[0]!=0x32 || bytes[1]!=0x55 || bytes[4]!=0x4b || bytes[5]!=9 || bytes[6]!=0)
+                    throw std::runtime_error("MWR native ragdoll flag signature rejected");
+                std::memcpy(&official_ragdoll_token,native+2,sizeof(official_ragdoll_token));
+                if(!official_ragdoll_token)throw std::runtime_error("MWR native ragdoll flag missing");
+                const auto replacement=completed_death;
+#else
                 const auto replacement=scripting::get_function_pos(std::string(script_name),"exo_punch_death");
+#endif
                 notifies::set_gsc_hook(native,replacement,death_guard);
                 ready=true;reason="native melee death boundary ready";
             }
@@ -132,6 +182,7 @@ namespace vr::gameplay::cheats::exo_punch
         {
             option=dvars::register_bool(settings::exo_punch.name,settings::exo_punch.default_value,game::DVAR_FLAG_SAVED,
                 "Boost player VR melee damage and lethal melee ragdoll impact; official Ragdoll Impact takes precedence");
+#ifndef MWR_NATIVE_HOST
             gsc::register_virtual_source(std::string(script_name),std::string(script_source));
             gsc::add_function("vrexopunchdeath",[]{
                 if(!game::scr_VmPub->outparamcount)return;
@@ -141,6 +192,7 @@ namespace vr::gameplay::cheats::exo_punch
                 // callback, bullet policy or custom ragdoll implementation.
                 scripting::call_script_function(value.as<scripting::entity>(),"animscripts/death","doimmediateragdolldeath",{});
             });
+#endif
             scripting::on_level_start(install);
             scripting::on_shutdown([](bool,bool after){if(!after){ready=false;pending={};}});
             command::add("vr_exo_punch_status",[]{scheduler::once([]{

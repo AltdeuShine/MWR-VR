@@ -102,8 +102,8 @@ void controller_ads_tests(Check check)
 	for(const auto rear:{hand::left,hand::right})
 	{
 		prepare();owner.rear=rear;owner.support=hand::none;advance(10);
-		check(!read(),"single-handed alignment never starts ADS");advance(100);
-		check(!read(),"either single firing hand remains outside ADS despite perfect angle and distance");
+		check(!read(),"single-handed alignment waits for the ordinary dwell");advance(100);
+		check(read(),"either single firing hand enters ADS at perfect angle and distance (MWR)");
 		owner.support=rear==hand::left ? hand::right : hand::left;++owner.revision;advance(10);activate();
 		owner.support=hand::none;++owner.revision;advance(1);
 		check(!read(),"support release exits ADS immediately without the spatial exit grace");

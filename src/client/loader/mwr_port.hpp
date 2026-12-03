@@ -27,12 +27,14 @@ namespace mwr_port
 		"logger",
 		"filesystem",
 		"scripting", // Builtin calls, entity fields and level lifetime (no GSC loading/Lua).
+		"notifies", // MWR VM dispatch + typed G_Damage filters, without the H2 Lua host.
 		"survey_heap", // 16 MB arena for the curl/hardware-survey heap (DXVK "Out of memory error (12)").
 		// Phase 2: VR runtime, native stereo and head tracking
 		"d3d11",
 		"camera",
 		"vr",
 		"vr::engine_stereo_renderer",
+		"vr::engine_stereo_tessellation", // Shared terrain tessellation constants use frontend union (MWR 0x14007A4A0).
 		"vr::native_post_aa", // Per-eye SMAA T2x/Filmic history readers (MWR 0x140072E25/0x140073090).
 		"vr::shader_preload", // Lock native shader warmup off, including hardware optimization and LUI/config writes.
 		// Phase 3: VR menu panels and native HUD capture
@@ -57,6 +59,8 @@ namespace mwr_port
 		"vr::gameplay::weapons::reload_boundary",
 		"vr::gameplay::weapons::physical_reload",
 		"vr::gameplay::weapons::physical_reload::presentation_component",
+		"vr::gameplay::weapons::physical_reload::debug", // Launcher Debug: reload well / HK slap / bolt / cover line overlays.
+		"vr::region_capture", // Launcher Debug: CPU perf capture + scene surface diagnostics (vr_perfStart/Stop/Mark).
 		"vr::gameplay::weapons::native_closed_bolt",
 		"vr::gameplay::weapons::feedback", // Weapon interaction sounds (MWR aliases) and haptics.
 		"vr::gameplay::weapons::tracers", // H1 bullet/event/tracer appearance; native damage remains authoritative.
@@ -81,6 +85,13 @@ namespace mwr_port
 		"vr::gameplay::weapons::chambering_guide", // Yellow pulse on the action to rack.
 		"vr::gameplay::npc_collision", // Closer player/NPC contact (15 -> 9 unit radius); walls keep native clearance.
 		"vr::gameplay::ladders", // Physical ladder grips (vr_physicalLadders 0 keeps the native ladder).
+		"vr::gameplay::ads_sprint", // vr_adsSprint: sprint predicates 0x14049DC30/DCE0 ignore ADS, slow walk 0x14049ED00.
+		"vr::stabilization", // vr_desktop/head/handStabilization settings provider (filters already run in input/head pose).
+		"vr::gameplay::enemy_combat",
+		"vr::gameplay::cheats::exo_punch", // Native H1 death helper; no H2 virtual GSC compiler.
+		"vr::gameplay::weapons::quick_reload", // vr_quickReload: hold an empty gun at a waist holster for 1 s.
+		"vr::gameplay::cheats::launcher", // vr_cheatHealth/Notarget/Ammo (entity flags, player_sustainAmmo, ps+0x2cc).
+		"vr::recording_frame", // vr_recordingMode/Dim: desktop recording angle framed in both eyes.
 		"vr::gameplay::ammo_counter", // Held gun's loaded/reserve count above its wrist.
 		"vr::stereo_postfx", // Camera motion blur off in stereo (per-eye reprojection smears a rectangle).
 		"vr::half_rate", // Optional game cap at half headset refresh; runtime reprojection fills the rest.

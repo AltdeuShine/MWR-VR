@@ -7,6 +7,8 @@
 #include "component/command.hpp"
 #include "component/console.hpp"
 #include "component/scheduler.hpp"
+#include "component/scripting.hpp"
+#include "game/scripting/execution.hpp"
 #include "controller_buttons.hpp"
 #include "controller_locomotion.hpp"
 #include "controller_stance.hpp"
@@ -24,10 +26,12 @@
 #include "fixed_sniper.hpp"
 #include "barrett_gun.hpp"
 #include "mounted_hand_aim.hpp"
+#include "../mounted_camera_transport.hpp"
 #include "air_support.hpp"
 #include "dog_escape.hpp"
 #include "physical_stance.hpp"
 #include "ladder_runtime.hpp"
+#include "scripted_motion.hpp"
 #include "game/dvars.hpp"
 #include "game/game.hpp"
 #include "loader/component_loader.hpp"
@@ -80,6 +84,7 @@ namespace vr::controllers
 		game::dvar_t* turret_hand_aim{};
 		gameplay::mounted_hand_aim::state turret_hands; // Command thread (FinishMove).
 		std::array<std::atomic<float>,3> turret_neutral{},turret_hand_offset{};
+		std::atomic<std::uint64_t> turret_centred{};
 		game::dvar_t* physical_stance_dvar{};
 		game::dvar_t* room_walk{}; // vr_roomscaleWalk
 		constexpr float room_walk_start = 0.05f; // Metres of head-body gap before the body steps.
@@ -94,6 +99,35 @@ namespace vr::controllers
 		std::atomic_uint64_t reload_notify_count{};
 		constexpr int reload_binding = 75; // MWR command whitelist "+reload"
 		std::atomic_bool ads_requested{};
+		// GitHub #11: maps/village_defend_code::minigun_used() spins the "minigun"
+		// turret with adsbuttonpressed() when the player counts as a gamepad user
+		// (attackbuttonpressed() otherwise) and enables fire only after spin-up.
+		// While the player owns that turret, the fire trigger also holds ADS so
+		// either script branch spins and fires from the one VR trigger.
+		std::atomic_bool minigun_spin{};
+		std::atomic_uint64_t minigun_spin_commands{};
+		void observe_minigun() noexcept
+		{
+			bool owned{};
+			try
+			{
+				const auto* map=game::Dvar_FindVar("mapname");
+				if(map && map->current.string && std::string_view(map->current.string)=="village_defend" &&
+					game::CL_IsCgameInitialized() && *game::levelEntityId)
+				{
+					const auto turret=scripting::call("getent",{"minigun","targetname"});
+					if(turret.is<scripting::entity>())
+					{
+						const auto owner=turret.as<scripting::entity>().call("getturretowner");
+						owned=owner.is<scripting::entity>() &&
+							owner.as<scripting::entity>().get_entity_reference().entnum==0 &&
+							owner.as<scripting::entity>().get_entity_reference().classnum==0;
+					}
+				}
+			}
+			catch(const std::exception&){owned=false;}
+			minigun_spin=owned;
+		}
 		bool javelin_open{};
 		std::atomic_uint64_t ads_command_count{}, attack_notify_count{}, ads_notify_count{};
 		controller_input::locomotion locomotion;
@@ -124,7 +158,7 @@ namespace vr::controllers
 		utils::hook::detour get_player_angles_hook;
 		std::atomic<float> sight_pitch{}, sight_yaw{};
 		std::atomic<controller_input::clock::rep> sight_at{};
-		std::atomic_uint64_t script_angle_calls{}, script_sight_calls{};
+		std::atomic_uint64_t script_angle_calls{}, script_sight_calls{}, script_view_calls{};
 		void get_player_angles_stub(const unsigned int entref)
 		{
 			++script_angle_calls;
@@ -135,6 +169,16 @@ namespace vr::controllers
 			{
 				const float angles[3]{sight_pitch.load(), sight_yaw.load(), 0.f};
 				++script_sight_calls;
+				utils::hook::invoke<void>(0x1403C7C90, angles);
+				return;
+			}
+			// Clamped script link (cutscene rig): the camera owns the head and the
+			// native view stays at the clamp. Report where the player really looks.
+			float pitch{}, yaw{};
+			if (entref == 0 && gameplay::scripted_motion::published_view(pitch, yaw))
+			{
+				const float angles[3]{pitch, yaw, 0.f};
+				++script_view_calls;
 				utils::hook::invoke<void>(0x1403C7C90, angles);
 				return;
 			}
@@ -267,6 +311,20 @@ namespace vr::controllers
 								turret_hand_offset[i]=turret_hands.hand_offset()[i];
 							}
 							angles[0] = turret_hands.pitch_step(pitch, aim[0]);
+							// Entry (user): the gun starts at its arc centre, which the
+							// seat faces and the neutral handles hold. Later hand travel
+							// steps from there. The target stays inside the clamp arcs.
+							std::array<float,2> centre{};
+							if(turret_hands.take_entry() && mounted_camera_transport::seat_centre(
+								{ps->viewAngleClampBase[0],ps->viewAngleClampBase[1]},
+								{ps->viewAngleClampRange[0],ps->viewAngleClampRange[1]},centre))
+							{
+								// Hands held off the fixed handles aim off-centre at once.
+								const auto neutral=turret_hands.neutral_aim();
+								angles[0]=std::remainder(centre[0]-(aim[0]-neutral[0])-ps->delta_angles[0],360.f);
+								angles[1]=std::remainder(centre[1]+std::remainder(aim[1]-neutral[1],360.f)-ps->delta_angles[1],360.f);
+								++turret_centred;
+							}
 							return true;
 						}())
 					{
@@ -277,7 +335,10 @@ namespace vr::controllers
 					else
 					{
 						gunship_aim_at = {};
-						tracked_view_applied = head_pose_bridge::apply_game_view(angles, ps->delta_angles);
+						// Clamped script link: the camera owns the head (vehicle scene
+						// camera), so the clamped native view must not receive it.
+						tracked_view_applied = head_pose_bridge::apply_game_view(angles, ps->delta_angles,
+							gameplay::scripted_motion::clamped_link(ps) ? 1 : 0);
 						if (tracked_view_applied) ++view_count;
 					}
 				}
@@ -558,6 +619,10 @@ namespace vr::controllers
 				// Physical scope magnification follows the same ADS request (original controller_component).
 				gameplay::weapons::optics::request(owner,{allowed,requested},input);
 				if (requested) {result->buttons|=game::BUTTON_ADS; ++ads_command_count;}
+				if (minigun_spin.load() && (result->buttons&game::BUTTON_ATTACK))
+				{
+					result->buttons|=game::BUTTON_ADS; ++minigun_spin_commands;
+				}
 				if (binding_verified && allowed && requested!=ads_requested.load())
 				{
 					utils::hook::invoke<void>(notify_command_address,local_client,requested ? 17 : 18,0);
@@ -661,9 +726,9 @@ namespace vr::controllers
 				launcher_lateral.load(), launcher_facing.load());
 			const auto input = controller_input::latest_interaction();
 			const auto head = head_pose_bridge::get_status();
-			console::info("[VR input] game_view=hmd pitch_yaw_commands=%llu view_applied=%llu history_misses=%llu "
+			console::info("[VR input] game_view=hmd pitch_yaw_commands=%llu view_applied=%llu history_misses=%llu history_fallbacks=%llu "
 				"camera_command_head_yaw=%.3f tracking_world_yaw=%.3f\n",
-				head.game_view_applications, view_count.load(), head.game_view_history_misses,
+				head.game_view_applications, view_count.load(), head.game_view_history_misses, head.game_view_history_fallbacks,
 				head.game_view_yaw_contribution, head.base_yaw_degrees);
 			console::info("[VR input] turn_mode=%s turn_speed=%.1f turn_deadzone=%.2f snap_angle=%.1f\n",
 				turn_mode->current.integer == 0 ? "smooth" : "snap", turn_speed->current.value,
@@ -696,9 +761,19 @@ namespace vr::controllers
 			}
 			console::info("[VR input] attack_commands=%llu reload_commands=%llu weapon_hand=%d\n",
 				attack_count.load(), reload_count.load(), gameplay::mwr_weapon_pose::active());
-			console::info("[VR input] mounted_neutral_m=(%.3f,%.3f,%.3f) hand_offset_m=(%.3f,%.3f,%.3f)\n",
+			{
+				const auto* clamp_ps = game::CG_GetPredictedPlayerState(0);
+				float view_pitch{}, view_yaw{};
+				const bool view_fresh = gameplay::scripted_motion::published_view(view_pitch, view_yaw);
+				console::info("[VR input] clamped_link=%d clamp_yaw=%.1f view_fresh=%d view=(%.2f,%.2f) native_yaw=%.2f\n",
+					int(gameplay::scripted_motion::clamped_link(clamp_ps)), clamp_ps ? clamp_ps->viewAngleClampRange[1] : -1.f,
+					int(view_fresh), view_pitch, view_yaw, clamp_ps ? clamp_ps->viewangles[1] : 0.f);
+			}
+			console::info("[VR input] minigun_spin=%d spin_ads_commands=%llu\n",
+				int(minigun_spin.load()), minigun_spin_commands.load());
+			console::info("[VR input] mounted_neutral_m=(%.3f,%.3f,%.3f) hand_offset_m=(%.3f,%.3f,%.3f) centred=%llu\n",
 				turret_neutral[0].load(),turret_neutral[1].load(),turret_neutral[2].load(),
-				turret_hand_offset[0].load(),turret_hand_offset[1].load(),turret_hand_offset[2].load());
+				turret_hand_offset[0].load(),turret_hand_offset[1].load(),turret_hand_offset[2].load(),turret_centred.load());
 			console::info("[VR input] auto_ads=%d ads_verified=%d ads_requested=%d ads_commands=%llu "
 				"binding_verified=%d attack_notifies=%llu ads_notifies=%llu reload_notifies=%llu\n",
 				auto_ads && auto_ads->current.enabled,ads_verified,ads_requested.load(),ads_command_count.load(),
@@ -706,8 +781,8 @@ namespace vr::controllers
 			console::info("[VR input] ads_gate=%s depth=%.3f lateral=%.3f height=%.3f facing=%.3f\n", gameplay::weapons::ads_policy::last_reason.load(),
 				gameplay::weapons::ads_policy::last_depth.load(), gameplay::weapons::ads_policy::last_lateral.load(),
 				gameplay::weapons::ads_policy::last_height.load(), gameplay::weapons::ads_policy::last_facing.load());
-			console::info("[VR input] script_angles calls=%llu sight=%llu sight_pitch=%.2f sight_yaw=%.2f\n",
-				script_angle_calls.load(), script_sight_calls.load(), sight_pitch.load(), sight_yaw.load());
+			console::info("[VR input] script_angles calls=%llu sight=%llu view=%llu sight_pitch=%.2f sight_yaw=%.2f\n",
+				script_angle_calls.load(), script_sight_calls.load(), script_view_calls.load(), sight_pitch.load(), sight_yaw.load());
 			const auto* ps = game::CL_IsCgameInitialized() ? game::CG_GetPredictedPlayerState(0) : nullptr;
 			console::info("[VR input] stance_verified=%d requests=%llu requested=%d actual=%d\n",
 				stance_verified, stance_count.load(), stance_verified && ps ? *reinterpret_cast<const int*>(native_stance_address) : -1,
@@ -730,6 +805,7 @@ namespace vr::controllers
 		{
 			// Menus can stop the command consumers while tracking keeps publishing.
 			scheduler::loop([] {controller_input::set_gameplay_active(alive.load() && normal_gameplay());}, scheduler::pipeline::main);
+			scheduler::loop(observe_minigun, scheduler::pipeline::server);
 			enabled = dvars::register_bool("vr_controllers", true, game::DVAR_FLAG_SAVED,
 				"Enable VR controller locomotion");
 			deadzone = dvars::register_float("vr_moveDeadzone", 0.2f, 0.05f, 0.5f, game::DVAR_FLAG_SAVED,

@@ -4,6 +4,7 @@
 #include "break_action_profiles.hpp"
 #include "weapon_carry_runtime.hpp"
 #include "weapon_instance_cache.hpp"
+#include "weapon_render_owner.hpp"
 #include "weapon_render_pose.hpp"
 #include "component/vr/gameplay/hands/pose_mirror.hpp"
 #include "part_hand_constraint.hpp"
@@ -85,6 +86,7 @@ namespace vr::gameplay::weapons::break_action
 				std::copy(target.position.begin(),target.position.end(),place.base.origin);std::copy(target.rotation.begin(),target.rotation.end(),place.base.quat);
 				float color[]{1,1,1,1};scene_models::submit(model.model(),&place,0,&lighting[n],color,color,color,radius);};
 			for(unsigned n=0;n<frames.size();++n){const auto& f=frames[n];if(f.model && f.model->level==level && f.view.active && !f.view.fault && f.view.ammo.loader_hand!=hand::none &&
+				(!carry::active() || same_render_carrier(f.view.owner,carry::held(f.view.owner.id()))) &&
 				f.view.reference==input.reference_generation && input.focused && now>=f.at && now-f.at<=150ms)draw(f.model->shell,f.world,n,.2f*f.units);}
 			for(unsigned n=0;n<released.size();++n){const auto& d=released[n];const float age=std::chrono::duration<float>(now-d.at).count();
 				if(!d.model || d.model->level!=level || d.reference!=input.reference_generation || age<0 || age>1.2f)continue;
