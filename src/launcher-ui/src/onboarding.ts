@@ -14,7 +14,7 @@ export const guideFields = [
     "vr_handStabilization",
     "vr_disableLensFlare",
     "vr_disableBlur",
-    "r_dof_limit",
+    "vr_depthOfField",
     "vr_cameraBob",
   ],
   ["vr_chamberingGuide", "vr_quickReload", "vr_aimAssistStrength"],

@@ -919,23 +919,28 @@ namespace vr
 					}
 			}, scheduler::pipeline::main, 1s);
 			// MWR: native depth of field (ADS focus blur, scripted DOF) blurs the whole
-			// stereo image in VR. Keep it off while VR runs, unless the launcher's
-			// Depth of field option (native r_dof_limit, written 3 when on) is set.
+			// stereo image in VR, so it is off by default. The native r_dof_limit quality
+			// dvar defaults nonzero, so gate on the mod-owned vr_depthOfField opt-in flag
+			// (off unless the player enables Depth of field in the launcher) instead.
 			scheduler::loop([]
 			{
 				if (!vr_enable || !vr_enable->current.enabled) return;
-				const auto* limit = game::Dvar_FindVar("r_dof_limit");
-				const bool allowed=limit &&
-					((limit->type == game::dvar_type::boolean && limit->current.enabled) ||
-					 ((limit->type == game::dvar_type::integer || limit->type == game::dvar_type::enumeration) &&
-					  limit->current.integer > 0));
+				const auto* option = game::Dvar_FindVar(settings::depth_of_field.name);
+				const bool allowed = option && option->current.enabled;
 				static bool previously_allowed{};
 				if(allowed)
 				{
-					// Undo our earlier forced-off state when the launcher option is enabled.
+					// Restore native depth of field when the player opts in.
 					if(!previously_allowed)
+					{
 						for(const auto* name:{"r_dof_enable","r_dof_physical_enable"})
 							if(game::Dvar_FindVar(name))command::execute(std::string(name)+" 1",true);
+						// The native quality limit may be Off (0); give it a usable level.
+						if(const auto* limit=game::Dvar_FindVar("r_dof_limit");
+							limit && (limit->type==game::dvar_type::integer||limit->type==game::dvar_type::enumeration) &&
+							limit->current.integer<=0)
+							command::execute("r_dof_limit 2",true);
+					}
 					previously_allowed=true;return;
 				}
 				previously_allowed=false;

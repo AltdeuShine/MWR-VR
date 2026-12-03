@@ -61,6 +61,8 @@ namespace vr::presentation_options
 				"Disable fullscreen and spatial UI background blur in VR");
 			dvars::register_bool(settings::subtitles.name,settings::subtitles.default_value,game::DVAR_FLAG_SAVED,
 				"Enable native dialogue subtitles when the player profile loads");
+			dvars::register_bool(settings::depth_of_field.name,settings::depth_of_field.default_value,game::DVAR_FLAG_SAVED,
+				"Enable native depth of field (ADS focus blur) in VR; off by default because it blurs the stereo image");
 			if(!install_hud_reads())console::error("[VR HUD] visibility read signatures rejected; native HUD gates preserved\n");
 			scheduler::loop([] {
 				const auto* enabled=game::Dvar_FindVar("vr_enable");

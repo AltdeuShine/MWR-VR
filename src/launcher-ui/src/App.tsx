@@ -77,7 +77,7 @@ const guideDescriptions: Record<string, string> = {
   vr_handStabilization: "oobe.handHelp",
   vr_disableLensFlare: "oobe.flareHelp",
   vr_disableBlur: "oobe.blurHelp",
-  r_dof_limit: "settings.depthOfFieldHint",
+  vr_depthOfField: "settings.depthOfFieldHint",
   vr_cameraBob: "oobe.bobHelp",
   vr_chamberingGuide: "oobe.chamberHelp",
   vr_quickReload: "oobe.reloadHelp",

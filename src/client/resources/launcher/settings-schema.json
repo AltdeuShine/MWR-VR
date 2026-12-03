@@ -134,7 +134,7 @@
     "description": "settings.disableBlurHint"
   },
   {
-    "name": "r_dof_limit",
+    "name": "vr_depthOfField",
     "category": "basics",
     "group": "settings.comfort",
     "label": "settings.depthOfField",

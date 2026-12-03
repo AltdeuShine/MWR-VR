@@ -129,7 +129,10 @@ namespace vr::settings
 	inline constexpr boolean_setting discard_ammo_penalty{"vr_discardAmmoPenalty", false};
 	inline constexpr boolean_setting hide_hud{"vr_hideHud", false};
 	inline constexpr boolean_setting disable_blur{"vr_disableBlur", false};
-	inline constexpr boolean_setting depth_of_field{"r_dof_limit", false, 3};
+	// MWR: native depth of field (ADS focus blur) is off by default in VR because it
+	// blurs the whole stereo image; the native r_dof_limit default is nonzero, so this
+	// is a mod-owned opt-in flag rather than the native quality dvar.
+	inline constexpr boolean_setting depth_of_field{"vr_depthOfField", false};
 	// MWR: camera motion blur (r_mbLimit) is forced off in stereo (stereo_postfx.cpp).
 	inline constexpr boolean_setting subtitles{"vr_subtitles", true};
 	inline constexpr boolean_setting disable_dog_pounce{"vr_disableDogPounce", true};

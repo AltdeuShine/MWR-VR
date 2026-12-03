@@ -481,7 +481,7 @@ export function inspectNativeComfort() {
   if (!previous || !basics) throw new Error("Basics navigation is unavailable");
   flushSync(() => basics.click());
   finishFiniteAnimations();
-  const names = ["r_dof_limit", "r_mbLimit"];
+  const names = ["vr_depthOfField", "r_mbLimit"];
   const result = {
     controls: names.every((name) => {
       const control = document.getElementById(name) as HTMLInputElement | null;

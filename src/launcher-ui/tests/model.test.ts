@@ -146,7 +146,7 @@ test("every migrated field has translations in every existing locale", () => {
 });
 
 test("native comfort effects are independent switches beside background blur", () => {
-  const names = ["r_dof_limit", "vr_disableBlur"];
+  const names = ["vr_depthOfField", "vr_disableBlur"];
   for (const name of names) {
     const field = fields.find((field) => field.name === name)!;
     assert.equal(field.category, "basics");
@@ -154,10 +154,10 @@ test("native comfort effects are independent switches beside background blur", (
     assert.equal(field.type, "toggle");
   }
   assert.equal(fields.some(field=>field.name==="r_mbLimit"),false);
-  const fixture = { ...state, values: { r_dof_limit: true, vr_disableBlur: true } } as SettingsState;
+  const fixture = { ...state, values: { vr_depthOfField: true, vr_disableBlur: true } } as SettingsState;
   const draft = makeDraft(fixture.values, fixture.limits);
-  assert.deepEqual(collect({ ...draft, r_dof_limit: false }, fixture), {
-    r_dof_limit: false, vr_disableBlur: true,
+  assert.deepEqual(collect({ ...draft, vr_depthOfField: false }, fixture), {
+    vr_depthOfField: false, vr_disableBlur: true,
   });
 });
 
