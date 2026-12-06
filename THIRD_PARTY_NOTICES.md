@@ -52,9 +52,8 @@ online storage or downloads. See [CascLib](https://github.com/ladislav-zezula/Ca
 
 ## Optional Girls’ Frontline campaign
 
-The optional Girls’ Frontline 1.0 loader adapts H1 single-player zone loading,
-script lookup and memory layout from [GriffinVR Bridge](https://github.com/voidbean/GriffinVR-Bridge)
-(GPLv3). Players supply the original [campaign by Loyalists](https://github.com/Loyalists/gflh1/releases/tag/1.0).
+Loyalists developed the [Girls’ Frontline 1.0 campaign](https://github.com/Loyalists/gflh1/releases/tag/1.0)
+for [H1-Mod](https://github.com/auroramod/h1-mod). Players install the campaign separately.
 
 ## Launcher dependencies
 
